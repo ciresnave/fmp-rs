@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only probe of legacy-shaped paths on FMP's /stable base: 10 GETs.
+"""Read-only probe of legacy-shaped paths on FMP's /stable base: 26 GETs.
 
 Key only from env FMP_API_KEY. Prints path, status, byte count and the first
 80 bytes, with the key redacted. Redirects are not followed.
@@ -24,6 +24,22 @@ PROBES = [
     ("/stock_news", {"tickers": "AAPL", "limit": "1"}),
     ("/grade/AAPL", {}),
     ("/price-target", {"symbol": "AAPL"}),
+    ("/v3/quotes/nyse", {}),
+    ("/v4/financial-statements-list", {}),
+    ("/v4/etf-holdings", {}),
+    ("/v4/insider-trading-list", {}),
+    ("/v4/institutional-holdings-list", {}),
+    ("/v4/earnings-estimates", {}),
+    ("/v4/bulk-data-info", {}),
+    ("/v4/bulk-historical-metadata", {}),
+    ("/v4/senate-trading", {}),
+    ("/v4/senate-trading-rss", {}),
+    ("/v4/insider-trading", {}),
+    ("/v4/insider-trading-transaction-type", {}),
+    ("/v4/mapper-cik-company", {}),
+    ("/v4/senate-disclosure", {}),
+    ("/v4/insider-trading-statistics", {}),
+    ("/rating/AAPL", {}),
 ]
 
 
