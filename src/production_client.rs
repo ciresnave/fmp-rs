@@ -145,21 +145,18 @@ impl ProductionFmpClient {
             }
         }
 
-        // Build request
+        // Build request: parameters and the API key both go in the URL query
         let url = self.build_url(endpoint);
         let mut request_builder = self.executor.client().get(&url);
-
-        // Add API key and query parameters
         if let Some(params) = query_params {
-            request_builder = request_builder
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .body(params.to_string());
-        } else {
-            request_builder = request_builder.query(&[("apikey", self.config.api_key.expose())]);
+            let pairs: Vec<_> = url::form_urlencoded::parse(params.as_bytes()).collect();
+            request_builder = request_builder.query(&pairs);
         }
+        request_builder = request_builder.query(&[("apikey", self.config.api_key.expose())]);
 
         // Execute with production features
-        let json_response: String = self.executor.execute_request(request_builder).await?;
+        let value: serde_json::Value = self.executor.execute_request(request_builder).await?;
+        let json_response = value.to_string();
 
         // Cache the response if appropriate
         if let Some(cache) = &self.cache {
@@ -179,8 +176,14 @@ impl ProductionFmpClient {
         T: DeserializeOwned,
         Q: Serialize,
     {
-        let query_string = serde_json::to_string(query)
-            .map_err(|e| Error::Custom(format!("Failed to serialize query: {}", e)))?;
+        // Encode the query the way it will be sent
+        let request = self
+            .executor
+            .client()
+            .get(self.build_url(endpoint))
+            .query(query)
+            .build()?;
+        let query_string = request.url().query().unwrap_or("").to_string();
 
         self.get_cached(endpoint, Some(&query_string)).await
     }
@@ -262,27 +265,22 @@ impl ProductionFmpClient {
         &self,
         symbols: &[&str],
     ) -> Result<Vec<crate::models::quote::StockQuote>> {
-        let mut all_quotes = Vec::new();
+        let mut chunks = ChunkProcessor::new(self.config.bulk_processing.clone());
+        chunks.add_items(symbols.iter().map(|s| s.to_string()).collect())?;
 
-        // Convert symbols to owned strings for processing
-        let symbols_vec: Vec<String> = symbols.iter().map(|s| s.to_string()).collect();
-
-        let quotes = self
-            .process_bulk_data(symbols_vec, |_chunk| {
-                Box::pin(async move {
-                    let chunk_quotes = Vec::new();
-                    // Note: This is a simplified version - in reality we'd need access to self
-                    // For now, return empty result to make compilation work
-                    Ok(chunk_quotes)
-                })
+        // One `batch-quote` request per chunk
+        let batches = chunks
+            .process_chunks(|chunk: Vec<String>| async move {
+                let symbols = chunk.join(",");
+                self.get_with_query::<Vec<crate::models::quote::StockQuote>, _>(
+                    "batch-quote",
+                    &[("symbols", symbols.as_str())],
+                )
+                .await
             })
             .await?;
 
-        for mut quote_batch in quotes {
-            all_quotes.append(&mut quote_batch);
-        }
-
-        Ok(all_quotes)
+        Ok(batches.into_iter().flatten().collect())
     }
 
     /// Check API health (alias for health_check)

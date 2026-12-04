@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] (version set by the PM at gate time)
 
+### Fixed
+- `ProductionFmpClient` returned `Error::Json` for ordinary responses, health_check sent no API key, and get_quotes_bulk sent nothing and returned an empty result; fixed. Present in every published version (0.1.0, 0.1.1, 0.4.0; read from the published sources). Query parameters now go in the URL query with the key, not in the request body; `get_quotes_bulk` sends one `batch-quote` request per chunk. No signature changed. Tested against a mock server only.
+- Not fixed: `ProductionFmpClient::get_quote` and its `quote()`/`company_info()` wrappers still request `quote/{symbol}` and `profile/{symbol}`, which may not exist on `/stable`.
+
 ### Changed (behaviour)
 - `ProductionExecutor`: User-Agent is now `fmp-rs/<crate version> (Production)` (was a hard-coded `fmp-rs/1.0.0`); `PoolConfig::http2_prior_knowledge` now defaults to `false` and is only applied when set (it was forced on, which fails against HTTP/1.1 servers).
 
