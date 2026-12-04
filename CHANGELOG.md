@@ -33,8 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dcf.rs`: 8 live-key `#[ignore]` tests and 2 network-calling tests replaced by 7 wiremock tests (0 recorded, all SYNTHETIC bodies).
 - `market_hours.rs`: 8 live-key `#[ignore]` tests replaced by 5 wiremock tests (0 recorded, all SYNTHETIC bodies).
 - `stock_directory.rs`, `corporate_actions.rs`, `analyst.rs`, `market_performance.rs`, `esg.rs`: live-key `#[ignore]` tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies).
-- `economics.rs`, `company_info.rs`, `congress.rs`: live-key and network-calling tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies). They pin the current paths, including the `/v4/` ones in `congress` that are unverified on `/stable`.
-- 116 `#[ignore]` tests remain in the library tests.
+- `economics.rs`, `company_info.rs`, `congress.rs`, `news.rs`, `charts.rs`: live-key and network-calling tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies). They pin the current paths, including the `/v4/` ones in `congress` that are unverified on `/stable`.
+- 87 `#[ignore]` tests remain in the library tests.
 
 ## [0.4.0] - 2026-12-04
 
