@@ -43,7 +43,7 @@ pub use bulk_processing::{BulkProcessingConfig, BulkProgress, ChunkProcessor, Da
 pub use cache::{CacheConfig, CacheMetrics, IntelligentCache, SmartCacheStrategy};
 pub use production::{Metrics, PoolConfig, ProductionExecutor, RateLimitConfig, RetryConfig};
 pub use production_client::{ProductionClientBuilder, ProductionConfig, ProductionFmpClient};
-/// The type of `api_key` on [`FmpConfig`] and [`ProductionConfig`].
+/// The type of `api_key` on [`client::FmpConfig`] and [`ProductionConfig`].
 pub use redactant::Secret;
 
 // Re-export commonly used types
