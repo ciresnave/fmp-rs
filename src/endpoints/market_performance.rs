@@ -292,159 +292,158 @@ impl MarketPerformance {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_sector_performance() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_sector_performance().await;
-        assert!(result.is_ok());
-        let sectors = result.unwrap();
-        assert!(!sectors.is_empty());
-        // Should have major sectors
-        assert!(sectors.iter().any(|s| s.sector.contains("Technology")));
+        let server = serve(
+            "/sector-performance",
+            &[],
+            200,
+            json!([{"sector": "Energy"}]),
+        )
+        .await;
+        let got = client(&server)
+            .market_performance()
+            .get_sector_performance()
+            .await
+            .unwrap();
+        assert_eq!(got[0].sector, "Energy");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_sectors_historical() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/historical-sectors-performance",
+            &[("limit", "2")],
+            200,
+            json!([{"date": "2024-01-02", "energyChangesPercentage": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
             .market_performance()
-            .get_sectors_historical(Some(10))
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
-        assert!(history.len() <= 10);
+            .get_sectors_historical(Some(2))
+            .await
+            .unwrap();
+        assert_eq!(got[0].energy_changes_percentage, Some(1.5));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_market_hours() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_market_hours().await;
-        assert!(result.is_ok());
-        let hours = result.unwrap();
-        assert!(!hours.is_empty());
+        let server = serve(
+            "/market-hours",
+            &[],
+            200,
+            json!([{"isTheStockMarketOpen": true}]),
+        )
+        .await;
+        let got = client(&server)
+            .market_performance()
+            .get_market_hours()
+            .await
+            .unwrap();
+        assert_eq!(got[0].is_the_stock_market_open, Some(true));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_gainers() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_gainers().await;
-        assert!(result.is_ok());
-        let gainers = result.unwrap();
-        assert!(!gainers.is_empty());
-        // Gainers should have positive change
-        if let Some(first) = gainers.first() {
-            assert!(first.changes_percentage.unwrap_or(0.0) > 0.0);
-        }
+        let server = serve(
+            "/stock_market/gainers",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "changesPercentage": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .market_performance()
+            .get_gainers()
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_losers() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_losers().await;
-        assert!(result.is_ok());
-        let losers = result.unwrap();
-        assert!(!losers.is_empty());
-        // Losers should have negative change
-        if let Some(first) = losers.first() {
-            assert!(first.changes_percentage.unwrap_or(0.0) < 0.0);
-        }
+        let server = serve(
+            "/stock_market/losers",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "changesPercentage": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .market_performance()
+            .get_losers()
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_most_active() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_most_active().await;
-        assert!(result.is_ok());
-        let active = result.unwrap();
-        assert!(!active.is_empty());
-        // Most active should have significant volume
-        if let Some(first) = active.first() {
-            assert!(first.volume.unwrap_or(0) > 0);
-        }
+        let server = serve(
+            "/stock_market/actives",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "changesPercentage": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .market_performance()
+            .get_most_active()
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_pre_post_market() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_pre_post_market().await;
-        assert!(result.is_ok());
-        let extended = result.unwrap();
-        assert!(!extended.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sectors_historical_no_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve("/pre-post-market", &[], 200, json!([{"symbol": "AAPL"}])).await;
+        let got = client(&server)
             .market_performance()
-            .get_sectors_historical(None)
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        // Should return more than 10 records without limit
-        assert!(history.len() > 10);
+            .get_pre_post_market()
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sectors_historical_large_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .market_performance()
-            .get_sectors_historical(Some(100))
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_gainers_have_symbols() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_performance().get_gainers().await;
-        assert!(result.is_ok());
-        let gainers = result.unwrap();
-        // All gainers should have symbols
-        for gainer in gainers.iter().take(5) {
-            assert!(!gainer.symbol.is_empty());
-            assert!(gainer.price.is_some());
-        }
-    }
-
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.market_performance().get_sector_performance().await;
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_sectors_historical_zero_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/sector-performance", &[], 401, body).await;
+        let result = client(&server)
             .market_performance()
-            .get_sectors_historical(Some(0))
+            .get_sector_performance()
             .await;
-        // Should succeed but return empty or minimal data
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 }
