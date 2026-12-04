@@ -283,134 +283,134 @@ impl Esg {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_esg_score() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_esg_score("AAPL").await;
-        assert!(result.is_ok());
-        let esg_scores = result.unwrap();
-        assert!(!esg_scores.is_empty());
+        let server = serve("/esg-score/AAPL", &[], 200, json!([{"symbol": "AAPL"}])).await;
+        let got = client(&server).esg().get_esg_score("AAPL").await.unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_esg_risk_rating() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_esg_risk_rating("TSLA").await;
-        assert!(result.is_ok());
-        let risk_ratings = result.unwrap();
-        assert!(!risk_ratings.is_empty());
+        let server = serve(
+            "/esg-environmental-social-governance-data-ratings/AAPL",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .esg()
+            .get_esg_risk_rating("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_esg_sector_benchmark() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_esg_sector_benchmark(None).await;
-        assert!(result.is_ok());
-        let benchmarks = result.unwrap();
-        assert!(!benchmarks.is_empty());
+        let server = serve(
+            "/esg-sector-benchmark",
+            &[("year", "2023")],
+            200,
+            json!([{"industry": "Software"}]),
+        )
+        .await;
+        let got = client(&server)
+            .esg()
+            .get_esg_sector_benchmark(Some("2023"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].industry.as_deref(), Some("Software"));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_senate_trading() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_senate_trading(None).await;
-        assert!(result.is_ok());
-        let _trades = result.unwrap();
-        // May be empty if no recent trades
+        let server = serve(
+            "/senate-trading",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"ticker": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .esg()
+            .get_senate_trading(Some("AAPL"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].ticker.as_deref(), Some("AAPL"));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
+    async fn test_get_house_disclosure() {
+        let server = serve(
+            "/senate-disclosure",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"ticker": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .esg()
+            .get_house_disclosure(Some("AAPL"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].ticker.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
     async fn test_get_social_sentiment() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_social_sentiment("AAPL").await;
-        assert!(result.is_ok());
-        let _sentiment = result.unwrap();
-        // Sentiment data may be limited
+        let server = serve(
+            "/social-sentiment/AAPL",
+            &[],
+            200,
+            json!([{"date": "2024-01-02", "symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .esg()
+            .get_social_sentiment("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_esg_with_year_filter() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_esg_sector_benchmark(Some("2023")).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_senate_trading_with_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_senate_trading(Some("AAPL")).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_multiple_esg_symbols() {
-        let client = FmpClient::new().unwrap();
-        // Test ESG scores for different companies
-        for symbol in &["AAPL", "TSLA", "MSFT"] {
-            let result = client.esg().get_esg_score(symbol).await;
-            assert!(result.is_ok());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_social_sentiment_validation() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_social_sentiment("GME").await;
-        assert!(result.is_ok());
-        let sentiment = result.unwrap();
-
-        // Validate sentiment scores are in expected ranges
-        for data in sentiment.iter().take(3) {
-            if let Some(twitter_sentiment) = data.twitter_sentiment {
-                assert!((-1.0..=1.0).contains(&twitter_sentiment));
-            }
-            if let Some(stocktwits_sentiment) = data.stocktwits_sentiment {
-                assert!((-1.0..=1.0).contains(&stocktwits_sentiment));
-            }
-        }
-    }
-
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.esg().get_esg_score("AAPL").await;
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/esg-score/AAPL", &[], 401, body).await;
+        let result = client(&server).esg().get_esg_score("AAPL").await;
         assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_esg_score("INVALIDSTOCK123").await;
-        // Should return empty or error
-        if let Ok(data) = result {
-            assert!(data.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_house_disclosure() {
-        let client = FmpClient::new().unwrap();
-        let result = client.esg().get_house_disclosure(None).await;
-        assert!(result.is_ok());
-        let _trades = result.unwrap();
     }
 }
