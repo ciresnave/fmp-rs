@@ -183,6 +183,9 @@ impl MarketHours {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn current_year() -> i32 {
         let utc = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
@@ -200,85 +203,117 @@ mod tests {
         // Test passes if no panic occurs
     }
 
+    async fn serve(route: &str, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    // The bodies below are SYNTHETIC (built from the model fields, not recorded).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_market_hours() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_hours().get_market_hours().await;
-        assert!(result.is_ok());
-
-        let market_status = result.unwrap();
-        if !market_status.is_empty() {
-            let first_market = &market_status[0];
-            // Verify basic structure
-            assert!(first_market.stock_market.is_some() || first_market.exchange.is_some());
-            println!("Market status retrieved: {} markets", market_status.len());
-        }
+        let server = serve(
+            "/is-the-market-open",
+            json!([{"exchange": "NYSE", "isMarketOpen": true}]),
+        )
+        .await;
+        let rows = client(&server)
+            .market_hours()
+            .get_market_hours()
+            .await
+            .unwrap();
+        assert_eq!(rows[0].exchange.as_deref(), Some("NYSE"));
+        assert_eq!(rows[0].is_market_open, Some(true));
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_extended_hours() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_hours().get_extended_hours().await;
-        assert!(result.is_ok());
-
-        let extended_hours = result.unwrap();
-        if !extended_hours.is_empty() {
-            let first_exchange = &extended_hours[0];
-            // Should have basic exchange information
-            assert!(first_exchange.name.is_some() || first_exchange.exchange.is_some());
-            println!("Extended hours for {} exchanges", extended_hours.len());
-        }
+        let server = serve(
+            "/market-hours",
+            json!([{"name": "New York", "preMarketOpen": "04:00"}]),
+        )
+        .await;
+        let rows = client(&server)
+            .market_hours()
+            .get_extended_hours()
+            .await
+            .unwrap();
+        assert_eq!(rows[0].name.as_deref(), Some("New York"));
+        assert_eq!(rows[0].pre_market_open.as_deref(), Some("04:00"));
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_market_holidays_current_year() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_hours().get_market_holidays(None).await;
-        assert!(result.is_ok());
-
-        let holidays = result.unwrap();
-        if !holidays.is_empty() {
-            let first_holiday = &holidays[0];
-            assert!(first_holiday.date.is_some());
-            assert!(first_holiday.holiday.is_some());
-            println!("Found {} holidays for current year", holidays.len());
-        }
+    async fn test_get_market_holidays_without_year() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/market_holidays"))
+            .and(query_param_is_missing("year"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let rows = client(&server)
+            .market_hours()
+            .get_market_holidays(None)
+            .await
+            .unwrap();
+        assert!(rows.is_empty());
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_market_holidays_specific_year() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_hours().get_market_holidays(Some(2024)).await;
-        assert!(result.is_ok());
-
-        let holidays = result.unwrap();
-        if !holidays.is_empty() {
-            // Check that we got holidays for the requested year
-            if let Some(first_holiday) = holidays.first() {
-                assert_eq!(first_holiday.year, Some(2024));
-                println!("Found {} holidays for 2024", holidays.len());
-            }
-        }
+    async fn test_get_market_holidays_with_year() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/market_holidays"))
+            .and(query_param("year", "2024"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!([{"date": "2024-12-25", "year": 2024, "holiday": "Christmas Day"}]),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let rows = client(&server)
+            .market_hours()
+            .get_market_holidays(Some(2024))
+            .await
+            .unwrap();
+        assert_eq!(rows[0].year, Some(2024));
+        assert_eq!(rows[0].holiday.as_deref(), Some("Christmas Day"));
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_exchange_hours() {
-        let client = FmpClient::new().unwrap();
-        let result = client.market_hours().get_exchange_hours().await;
-        assert!(result.is_ok());
-
-        let exchange_hours = result.unwrap();
-        if !exchange_hours.is_empty() {
-            let first_exchange = &exchange_hours[0];
-            // Should have exchange name and basic hours info
-            assert!(first_exchange.exchange_name.is_some() || first_exchange.exchange.is_some());
-            println!("Trading hours for {} exchanges", exchange_hours.len());
-        }
+        let server = serve(
+            "/exchange-hours",
+            json!([{"exchangeName": "NASDAQ Stock Market", "afterHoursEnd": "20:00"}]),
+        )
+        .await;
+        let rows = client(&server)
+            .market_hours()
+            .get_exchange_hours()
+            .await
+            .unwrap();
+        assert_eq!(
+            rows[0].exchange_name.as_deref(),
+            Some("NASDAQ Stock Market")
+        );
+        assert_eq!(rows[0].after_hours_end.as_deref(), Some("20:00"));
     }
 
     #[test]
@@ -364,56 +399,4 @@ mod tests {
     }
 
     // Additional edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_market_holidays_future_year() {
-        let client = FmpClient::new().unwrap();
-        let future_year = current_year() + 1;
-        let result = client
-            .market_hours()
-            .get_market_holidays(Some(future_year))
-            .await;
-        assert!(result.is_ok());
-        let holidays = result.unwrap();
-        // Future years should have some holidays defined
-        if !holidays.is_empty() {
-            assert!(holidays[0].year.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_market_holidays_past_year() {
-        let client = FmpClient::new().unwrap();
-        let past_year = current_year() - 1;
-        let result = client
-            .market_hours()
-            .get_market_holidays(Some(past_year))
-            .await;
-        assert!(result.is_ok());
-        let holidays = result.unwrap();
-        // Past years should have holiday data
-        assert!(!holidays.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_market_hours_consistency() {
-        let client = FmpClient::new().unwrap();
-        let market_hours_result = client.market_hours().get_market_hours().await;
-        let extended_hours_result = client.market_hours().get_extended_hours().await;
-
-        assert!(market_hours_result.is_ok());
-        assert!(extended_hours_result.is_ok());
-
-        // Both should return data
-        let market_hours = market_hours_result.unwrap();
-        let extended_hours = extended_hours_result.unwrap();
-
-        if !market_hours.is_empty() && !extended_hours.is_empty() {
-            // Market hours should have basic fields
-            assert!(market_hours[0].exchange.is_some());
-            assert!(extended_hours[0].exchange.is_some());
-        }
-    }
 }
