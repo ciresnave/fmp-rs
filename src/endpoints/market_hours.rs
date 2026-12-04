@@ -183,7 +183,11 @@ impl MarketHours {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Datelike;
+
+    fn current_year() -> i32 {
+        let utc = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        i32::from(utc.year())
+    }
 
     fn create_test_client() -> FmpClient {
         FmpClient::builder().api_key("test_key").build().unwrap()
@@ -287,7 +291,7 @@ mod tests {
     #[test]
     fn test_holiday_year_validation() {
         // Test that year parameter is properly handled
-        let current_year = chrono::Utc::now().year();
+        let current_year = current_year();
         let future_year = current_year + 1;
         let past_year = current_year - 1;
 
@@ -364,7 +368,7 @@ mod tests {
     #[ignore = "requires FMP API key"]
     async fn test_get_market_holidays_future_year() {
         let client = FmpClient::new().unwrap();
-        let future_year = chrono::Utc::now().year() + 1;
+        let future_year = current_year() + 1;
         let result = client
             .market_hours()
             .get_market_holidays(Some(future_year))
@@ -381,7 +385,7 @@ mod tests {
     #[ignore = "requires FMP API key"]
     async fn test_get_market_holidays_past_year() {
         let client = FmpClient::new().unwrap();
-        let past_year = chrono::Utc::now().year() - 1;
+        let past_year = current_year() - 1;
         let result = client
             .market_hours()
             .get_market_holidays(Some(past_year))

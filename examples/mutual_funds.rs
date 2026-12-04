@@ -4,6 +4,7 @@
 //! fund search, performance metrics, holdings analysis, and portfolio allocation.
 
 use fmp_rs::FmpClient;
+use jiff::ToSpan;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -254,16 +255,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("─────────────────────────────────────────────────────────");
 
     // Get last 30 days of data
-    let current_date = chrono::Utc::now();
-    let start_date = current_date - chrono::Duration::days(30);
+    let current_date = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
+    let start_date = current_date.checked_sub(30.days())?;
     let end_date = current_date;
 
     let history = client
         .mutual_funds()
         .get_fund_historical(
             holdings_symbol,
-            Some(&start_date.format("%Y-%m-%d").to_string()),
-            Some(&end_date.format("%Y-%m-%d").to_string()),
+            Some(&start_date.to_string()),
+            Some(&end_date.to_string()),
         )
         .await?;
 

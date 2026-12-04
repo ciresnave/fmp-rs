@@ -3,7 +3,6 @@
 //! This example demonstrates market hours analysis, trading session monitoring,
 //! and market holiday tracking across global exchanges.
 
-use chrono::Datelike;
 use fmp_rs::FmpClient;
 
 #[tokio::main]
@@ -185,7 +184,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("─────────────────────────────────────────────────────────");
 
     // Get holidays for current year
-    let current_year = chrono::Utc::now().year();
+    let current_year = i32::from(
+        jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .year(),
+    );
     let holidays = client
         .market_hours()
         .get_market_holidays(Some(current_year))
@@ -201,18 +204,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         for holiday in &holidays {
             if let Some(date) = &holiday.date {
-                let month =
-                    if let Ok(parsed_date) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
-                        format!(
-                            "{:02} - {}",
-                            parsed_date.month(),
-                            chrono::Month::try_from(parsed_date.month() as u8)
-                                .unwrap_or(chrono::Month::January)
-                                .name()
-                        )
-                    } else {
-                        "Unknown".to_string()
-                    };
+                let month = jiff::civil::Date::strptime("%Y-%m-%d", date)
+                    .map(|d| d.strftime("%m - %B").to_string())
+                    .unwrap_or_else(|_| "Unknown".to_string());
                 holidays_by_month
                     .entry(month)
                     .or_insert_with(Vec::new)

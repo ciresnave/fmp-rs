@@ -4,6 +4,7 @@
 //! and conference call schedule tracking for investor communications.
 
 use fmp_rs::FmpClient;
+use jiff::ToSpan;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -201,14 +202,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("─────────────────────────────────────────────────────────");
 
     // Get upcoming calls for the next month
-    let current_date = chrono::Utc::now();
-    let next_month = current_date + chrono::Duration::days(30);
+    let current_date = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
+    let next_month = current_date.checked_add(30.days())?;
 
     let conference_calls = client
         .transcripts()
         .get_conference_schedule(
-            Some(&current_date.format("%Y-%m-%d").to_string()),
-            Some(&next_month.format("%Y-%m-%d").to_string()),
+            Some(&current_date.to_string()),
+            Some(&next_month.to_string()),
         )
         .await?;
 
