@@ -469,336 +469,377 @@ impl Financials {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn income() -> Value {
+        let mut row = json!({});
+        for key in
+            "date reportedCurrency cik fillingDate acceptedDate calendarYear period link finalLink"
+                .split(' ')
+        {
+            row[key] = json!("x");
+        }
+        for key in "revenue costOfRevenue grossProfit researchAndDevelopmentExpenses generalAndAdministrativeExpenses sellingAndMarketingExpenses sellingGeneralAndAdministrativeExpenses otherExpenses operatingExpenses costAndExpenses interestIncome interestExpense depreciationAndAmortization ebitda operatingIncome totalOtherIncomeExpensesNet incomeBeforeTax incomeTaxExpense netIncome weightedAverageShsOut weightedAverageShsOutDil".split(' ') {
+            row[key] = json!(7);
+        }
+        for key in "grossProfitRatio ebitdaRatio operatingIncomeRatio incomeBeforeTaxRatio netIncomeRatio eps epsDiluted".split(' ') {
+            row[key] = json!(1.5);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn balance() -> Value {
+        let mut row = json!({});
+        for key in
+            "date reportedCurrency cik fillingDate acceptedDate calendarYear period link finalLink"
+                .split(' ')
+        {
+            row[key] = json!("x");
+        }
+        for key in "cashAndCashEquivalents shortTermInvestments cashAndShortTermInvestments netReceivables inventory otherCurrentAssets totalCurrentAssets propertyPlantEquipmentNet goodwill intangibleAssets goodwillAndIntangibleAssets longTermInvestments taxAssets otherNonCurrentAssets totalNonCurrentAssets otherAssets totalAssets accountPayables shortTermDebt taxPayables deferredRevenue otherCurrentLiabilities totalCurrentLiabilities longTermDebt deferredRevenueNonCurrent deferredTaxLiabilitiesNonCurrent otherNonCurrentLiabilities totalNonCurrentLiabilities otherLiabilities capitalLeaseObligations totalLiabilities preferredStock commonStock retainedEarnings accumulatedOtherComprehensiveIncomeLoss othertotalStockholdersEquity totalStockholdersEquity totalEquity totalLiabilitiesAndStockholdersEquity minorityInterest totalLiabilitiesAndTotalEquity totalInvestments totalDebt netDebt".split(' ') {
+            row[key] = json!(7);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn cash_flow() -> Value {
+        let mut row = json!({});
+        for key in
+            "date reportedCurrency cik fillingDate acceptedDate calendarYear period link finalLink"
+                .split(' ')
+        {
+            row[key] = json!("x");
+        }
+        for key in "netIncome depreciationAndAmortization deferredIncomeTax stockBasedCompensation changeInWorkingCapital accountsReceivables inventory accountsPayables otherWorkingCapital otherNonCashItems netCashProvidedByOperatingActivities investmentsInPropertyPlantAndEquipment acquisitionsNet purchasesOfInvestments salesMaturitiesOfInvestments otherInvestingActivites netCashUsedForInvestingActivites debtRepayment commonStockIssued commonStockRepurchased dividendsPaid otherFinancingActivites netCashUsedProvidedByFinancingActivities effectOfForexChangesOnCash netChangeInCash cashAtEndOfPeriod cashAtBeginningOfPeriod operatingCashFlow capitalExpenditure freeCashFlow".split(' ') {
+            row[key] = json!(7);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn ratios() -> Value {
+        let mut row = json!({});
+        for key in "date calendarYear period".split(' ') {
+            row[key] = json!("x");
+        }
+        for key in "currentRatio quickRatio cashRatio daysOfSalesOutstanding daysOfInventoryOutstanding operatingCycle daysOfPayablesOutstanding cashConversionCycle grossProfitMargin operatingProfitMargin pretaxProfitMargin netProfitMargin effectiveTaxRate returnOnAssets returnOnEquity returnOnCapitalEmployed netIncomePerEbt ebtPerEbit ebitPerRevenue debtRatio debtEquityRatio longTermDebtToCapitalization totalDebtToCapitalization interestCoverage cashFlowToDebtRatio companyEquityMultiplier receivablesTurnover payablesTurnover inventoryTurnover fixedAssetTurnover assetTurnover operatingCashFlowPerShare freeCashFlowPerShare cashPerShare payoutRatio operatingCashFlowSalesRatio freeCashFlowOperatingCashFlowRatio cashFlowCoverageRatios shortTermCoverageRatios capitalExpenditureCoverageRatio dividendPaidAndCapexCoverageRatio dividendPayoutRatio priceBookValueRatio priceToBookRatio priceToSalesRatio priceEarningsRatio priceToFreeCashFlowsRatio priceToOperatingCashFlowsRatio priceCashFlowRatio priceEarningsToGrowthRatio priceSalesRatio dividendYield enterpriseValueMultiple priceFairValue".split(' ') {
+            row[key] = json!(1.5);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn metrics() -> Value {
+        let mut row = json!({});
+        for key in "date calendarYear period".split(' ') {
+            row[key] = json!("x");
+        }
+        for key in "marketCap enterpriseValue workingCapital tangibleAssetValue netCurrentAssetValue investedCapital averageReceivables averagePayables averageInventory".split(' ') {
+            row[key] = json!(7);
+        }
+        for key in "revenuePerShare netIncomePerShare operatingCashFlowPerShare freeCashFlowPerShare cashPerShare bookValuePerShare tangibleBookValuePerShare shareholdersEquityPerShare interestDebtPerShare peRatio priceToSalesRatio pocfRatio pfcfRatio pbRatio ptbRatio evToSales enterpriseValueOverEbitda evToOperatingCashFlow evToFreeCashFlow earningsYield freeCashFlowYield debtToEquity debtToAssets netDebtToEbitda currentRatio interestCoverage incomeQuality dividendYield payoutRatio salesGeneralAndAdministrativeToRevenue researchAndDdevelopementToRevenue intangiblesToTotalAssets capexToOperatingCashFlow capexToRevenue capexToDepreciation stockBasedCompensationToRevenue grahamNumber roic returnOnTangibleAssets grahamNetNet daysSalesOutstanding daysPayablesOutstanding daysOfInventoryOnHand receivablesTurnover payablesTurnover inventoryTurnover roe capexPerShare".split(' ') {
+            row[key] = json!(1.5);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn growth() -> Value {
+        let mut row = json!({});
+        for key in "date period calendarYear".split(' ') {
+            row[key] = json!("x");
+        }
+        for key in "revenueGrowth grossProfitGrowth ebitGrowth operatingIncomeGrowth netIncomeGrowth epsGrowth epsDilutedGrowth weightedAverageSharesGrowth weightedAverageSharesDilutedGrowth dividendsPerShareGrowth operatingCashFlowGrowth freeCashFlowGrowth tenYRevenueGrowthPerShare fiveYRevenueGrowthPerShare threeYRevenueGrowthPerShare tenYOperatingCfGrowthPerShare fiveYOperatingCfGrowthPerShare threeYOperatingCfGrowthPerShare tenYNetIncomeGrowthPerShare fiveYNetIncomeGrowthPerShare threeYNetIncomeGrowthPerShare tenYShareholdersEquityGrowthPerShare fiveYShareholdersEquityGrowthPerShare threeYShareholdersEquityGrowthPerShare tenYDividendPerShareGrowthPerShare fiveYDividendPerShareGrowthPerShare threeYDividendPerShareGrowthPerShare receivablesGrowth inventoryGrowth assetGrowth bookValuePerShareGrowth debtGrowth rdExpenseGrowth sgAExpensesGrowth".split(' ') {
+            row[key] = json!(1.5);
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn reported() -> Value {
+        let mut row = json!({});
+        for key in "date period cik fillingDate acceptedDate calendarYear".split(' ') {
+            row[key] = json!("x");
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    fn segments() -> Value {
+        let mut row = json!({});
+        for key in "date".split(' ') {
+            row[key] = json!("x");
+        }
+        row["symbol"] = json!("AAPL");
+        json!([row])
+    }
+
+    #[tokio::test]
+    async fn test_get_income_statement() {
+        let server = serve(
+            "/income-statement",
+            &[("symbol", "AAPL"), ("period", "annual"), ("limit", "5")],
+            200,
+            income(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_income_statement("AAPL", Period::Annual, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_income_statement_quarterly() {
+        let server = serve(
+            "/income-statement",
+            &[("symbol", "AAPL"), ("period", "quarter")],
+            200,
+            income(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_income_statement("AAPL", Period::Quarter, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_balance_sheet() {
+        let server = serve(
+            "/balance-sheet-statement",
+            &[("symbol", "AAPL"), ("period", "annual")],
+            200,
+            balance(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_balance_sheet("AAPL", Period::Annual, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_cash_flow_statement() {
+        let server = serve(
+            "/cash-flow-statement",
+            &[("symbol", "AAPL"), ("period", "quarter"), ("limit", "5")],
+            200,
+            cash_flow(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_cash_flow_statement("AAPL", Period::Quarter, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_ratios() {
+        let server = serve(
+            "/ratios",
+            &[("symbol", "AAPL"), ("period", "annual"), ("limit", "5")],
+            200,
+            ratios(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_ratios("AAPL", Period::Annual, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_key_metrics() {
+        let server = serve(
+            "/key-metrics",
+            &[("symbol", "AAPL"), ("period", "annual"), ("limit", "5")],
+            200,
+            metrics(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_key_metrics("AAPL", Period::Annual, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_key_metrics_ttm() {
+        let server = serve("/key-metrics-ttm", &[("symbol", "AAPL")], 200, metrics()).await;
+        let got = client(&server)
+            .financials()
+            .get_key_metrics_ttm("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_ratios_ttm() {
+        let server = serve("/ratios-ttm", &[("symbol", "AAPL")], 200, ratios()).await;
+        let got = client(&server)
+            .financials()
+            .get_ratios_ttm("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_financial_growth() {
+        let server = serve(
+            "/financial-growth",
+            &[("symbol", "AAPL"), ("period", "quarter"), ("limit", "5")],
+            200,
+            growth(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_financial_growth("AAPL", Period::Quarter, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_financial_as_reported() {
+        let server = serve(
+            "/financial-statement-full-as-reported",
+            &[("symbol", "AAPL"), ("period", "annual"), ("limit", "5")],
+            200,
+            reported(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_financial_as_reported("AAPL", Period::Annual, Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_financial_full_as_reported() {
+        let server = serve(
+            "/financial-statement-full-as-reported",
+            &[("symbol", "AAPL"), ("period", "quarter")],
+            200,
+            reported(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_financial_full_as_reported("AAPL", Period::Quarter)
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_revenue_product_segmentation() {
+        let server = serve(
+            "/revenue-product-segmentation",
+            &[
+                ("symbol", "AAPL"),
+                ("period", "annual"),
+                ("structure", "flat"),
+            ],
+            200,
+            segments(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_revenue_product_segmentation("AAPL", Period::Annual, Some("flat"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_revenue_geographic_segmentation() {
+        let server = serve(
+            "/revenue-geographic-segmentation",
+            &[("symbol", "AAPL"), ("period", "annual")],
+            200,
+            segments(),
+        )
+        .await;
+        let got = client(&server)
+            .financials()
+            .get_revenue_geographic_segmentation("AAPL", Period::Annual, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_empty_symbol() {
+        let server = serve("/key-metrics-ttm", &[("symbol", "")], 200, json!([])).await;
+        let got = client(&server)
+            .financials()
+            .get_key_metrics_ttm("")
+            .await
+            .unwrap();
+        assert!(got.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/ratios-ttm", &[], 401, body).await;
+        let result = client(&server).financials().get_ratios_ttm("AAPL").await;
+        assert!(result.is_err());
+    }
 
     #[test]
     fn test_new() {
         let client = FmpClient::builder().api_key("test_key").build().unwrap();
         let _ = Financials::new(client);
-    }
-
-    // Golden path tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_income_statement() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_income_statement("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-        assert!(statements.len() <= 5);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_balance_sheet() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_balance_sheet("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_cash_flow_statement() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_cash_flow_statement("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_ratios() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_ratios("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let ratios = result.unwrap();
-        assert!(!ratios.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_key_metrics() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_key_metrics("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let metrics = result.unwrap();
-        assert!(!metrics.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_key_metrics_ttm() {
-        let client = FmpClient::new().unwrap();
-        let result = client.financials().get_key_metrics_ttm("AAPL").await;
-        assert!(result.is_ok());
-        let metrics = result.unwrap();
-        assert!(!metrics.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_ratios_ttm() {
-        let client = FmpClient::new().unwrap();
-        let result = client.financials().get_ratios_ttm("AAPL").await;
-        assert!(result.is_ok());
-        let ratios = result.unwrap();
-        assert!(!ratios.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_growth() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_growth("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_ok());
-        let growth = result.unwrap();
-        assert!(!growth.is_empty());
-        assert!(growth.len() <= 5);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_as_reported() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_as_reported("AAPL", Period::Annual, Some(1))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_revenue_product_segmentation() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_revenue_product_segmentation("AAPL", Period::Annual, None)
-            .await;
-        assert!(result.is_ok());
-        let segments = result.unwrap();
-        assert!(!segments.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_revenue_geographic_segmentation() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_revenue_geographic_segmentation("AAPL", Period::Annual, None)
-            .await;
-        assert!(result.is_ok());
-        let segments = result.unwrap();
-        assert!(!segments.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_full_as_reported() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_full_as_reported("AAPL", Period::Annual)
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-        // Full as reported should have comprehensive XBRL data
-        assert!(!statements[0].data.is_empty());
-    }
-
-    // Test quarterly period
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_income_statement_quarterly() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_income_statement("AAPL", Period::Quarter, Some(4))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-        assert!(statements.len() <= 4);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_growth_quarterly() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_growth("AAPL", Period::Quarter, Some(4))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_full_as_reported_quarterly() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_full_as_reported("AAPL", Period::Quarter)
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_income_statement_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_income_statement("INVALID_SYMBOL_XYZ123", Period::Annual, Some(5))
-            .await;
-        // Should either return empty vec or error
-        if let Ok(statements) = result {
-            assert!(statements.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_growth_zero_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_growth("AAPL", Period::Annual, Some(0))
-            .await;
-        // Should handle gracefully
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_revenue_segmentation_with_structure() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_revenue_product_segmentation("AAPL", Period::Annual, Some("flat"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_revenue_geographic_with_structure() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_revenue_geographic_segmentation("AAPL", Period::Annual, Some("flat"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_balance_sheet_no_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_balance_sheet("AAPL", Period::Annual, None)
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_cash_flow_quarterly() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_cash_flow_statement("AAPL", Period::Quarter, Some(8))
-            .await;
-        assert!(result.is_ok());
-        let statements = result.unwrap();
-        assert!(!statements.is_empty());
-        assert!(statements.len() <= 8);
-    }
-
-    // Error handling tests
-    #[tokio::test]
-    async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client
-            .financials()
-            .get_income_statement("AAPL", Period::Annual, Some(5))
-            .await;
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn test_empty_symbol() {
-        let client = FmpClient::builder().api_key("test_key").build().unwrap();
-        let result = client
-            .financials()
-            .get_income_statement("", Period::Annual, Some(5))
-            .await;
-        // Should handle gracefully
-        assert!(result.is_err() || result.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_company_without_segmentation() {
-        let client = FmpClient::new().unwrap();
-        // Some companies may not have segmentation data
-        let result = client
-            .financials()
-            .get_revenue_product_segmentation("TSLA", Period::Annual, None)
-            .await;
-        // Should succeed but may be empty
-        if let Ok(_segments) = result {
-            // No assertion on emptiness as it depends on company
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_financial_full_as_reported_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .financials()
-            .get_financial_full_as_reported("INVALID_SYMBOL_XYZ123", Period::Annual)
-            .await;
-        // Should succeed but return empty for invalid symbol
-        assert!(result.is_ok());
-        if let Ok(statements) = result {
-            assert!(statements.is_empty());
-        }
     }
 }
