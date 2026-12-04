@@ -3,6 +3,7 @@
 //! Run with: cargo bench
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use fmp_rs::Secret;
 use fmp_rs::{FmpClient, ProductionConfig, ProductionFmpClient};
 use std::hint::black_box;
 use tokio::runtime::Runtime;
@@ -23,7 +24,7 @@ fn bench_production_client(c: &mut Criterion) {
         b.iter(|| {
             rt.block_on(async {
                 let config = ProductionConfig {
-                    api_key: "test_key".to_string(),
+                    api_key: Secret::new("test_key".to_string()),
                     enable_tracing: false,
                     ..Default::default()
                 };

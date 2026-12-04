@@ -3,6 +3,7 @@
 //! Run with: cargo bench --bench production_validation
 
 use criterion::{criterion_group, criterion_main, Criterion};
+use fmp_rs::Secret;
 use fmp_rs::{CacheConfig, ProductionConfig, ProductionFmpClient, RateLimitConfig};
 use std::hint::black_box;
 use std::time::Duration;
@@ -12,7 +13,7 @@ fn create_test_client() -> ProductionFmpClient {
     let rt = Runtime::new().unwrap();
     rt.block_on(async {
         let config = ProductionConfig {
-            api_key: "test_key".to_string(),
+            api_key: Secret::new("test_key".to_string()),
             enable_caching: true,
             enable_metrics: true,
             enable_tracing: false,
@@ -40,7 +41,7 @@ fn bench_client_creation(c: &mut Criterion) {
             let rt = Runtime::new().unwrap();
             rt.block_on(async {
                 let config = ProductionConfig {
-                    api_key: black_box("test_key".to_string()),
+                    api_key: Secret::new(black_box("test_key".to_string())),
                     enable_caching: true,
                     enable_metrics: false, // Disable to reduce overhead
                     enable_tracing: false,
@@ -95,7 +96,7 @@ fn bench_config_creation(c: &mut Criterion) {
     c.bench_function("production_config_creation", |b| {
         b.iter(|| {
             let config = ProductionConfig {
-                api_key: black_box("test_key".to_string()),
+                api_key: Secret::new(black_box("test_key".to_string())),
                 enable_caching: black_box(true),
                 enable_metrics: black_box(true),
                 cache: CacheConfig {

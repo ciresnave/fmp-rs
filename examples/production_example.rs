@@ -1,5 +1,6 @@
 //! Example demonstrating production features of fmp-rs
 
+use fmp_rs::Secret;
 use fmp_rs::{CacheConfig, ProductionConfig, ProductionFmpClient, RateLimitConfig, RetryConfig};
 use std::time::Duration;
 use tracing::info;
@@ -11,7 +12,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Configure production client with advanced features
     let config = ProductionConfig {
-        api_key: std::env::var("FMP_API_KEY").unwrap_or_else(|_| "demo".to_string()),
+        api_key: Secret::new(std::env::var("FMP_API_KEY").unwrap_or_else(|_| "demo".to_string())),
         timeout: Duration::from_secs(30),
 
         // Rate limiting configuration
