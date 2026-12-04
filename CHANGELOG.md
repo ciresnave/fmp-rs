@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-04
+- chrono removed (RUSTSEC-2026-0543). Only tests and examples used it; they now use `jiff`, a dev-dependency. The `deny.toml` ignore is dropped. No public API change.
+- CodeRipper portfolio caller pinned at 467fd259.
+
 ## [0.3.1] - 2026-11-24 (allocated by pm-assist)
 - Pin the CodeRipper portfolio caller at dc45e36; `url` 2.5.8 -> 2.5.9 in Cargo.lock (RUSTSEC-2026-0592); LICENSE-APACHE restored to the full Apache-2.0 text (11358 B).
 - `deny.toml`: ignore RUSTSEC-2026-0543 (chrono unmaintained, no safe upgrade) until 2026-12-17; ROADMAP.md row "Leave chrono" is the exit.

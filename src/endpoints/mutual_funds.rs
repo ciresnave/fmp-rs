@@ -525,8 +525,8 @@ mod tests {
         let end_date = "2024-12-31";
 
         // These should be valid ISO date formats
-        assert!(chrono::NaiveDate::parse_from_str(start_date, "%Y-%m-%d").is_ok());
-        assert!(chrono::NaiveDate::parse_from_str(end_date, "%Y-%m-%d").is_ok());
+        assert!(jiff::civil::Date::strptime("%Y-%m-%d", start_date).is_ok());
+        assert!(jiff::civil::Date::strptime("%Y-%m-%d", end_date).is_ok());
     }
 
     // Additional edge case tests
