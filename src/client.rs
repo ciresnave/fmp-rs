@@ -2,6 +2,7 @@
 
 use crate::endpoints::*;
 use crate::error::{Error, Result};
+use redactant::Secret;
 use reqwest::{Client, Response};
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,20 +11,31 @@ use std::time::Duration;
 pub const FMP_API_BASE_URL: &str = "https://financialmodelingprep.com/stable";
 
 /// HTTP client configuration
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct FmpConfig {
     /// API key for authentication
-    pub api_key: String,
+    pub api_key: Secret<String>,
     /// Base URL for the API
     pub base_url: String,
     /// Request timeout in seconds
     pub timeout: Duration,
 }
 
+// By hand because `Secret` is deliberately not `Clone`.
+impl Clone for FmpConfig {
+    fn clone(&self) -> Self {
+        Self {
+            api_key: Secret::new(self.api_key.expose().clone()),
+            base_url: self.base_url.clone(),
+            timeout: self.timeout,
+        }
+    }
+}
+
 impl Default for FmpConfig {
     fn default() -> Self {
         Self {
-            api_key: String::new(),
+            api_key: Secret::new(String::new()),
             base_url: FMP_API_BASE_URL.to_string(),
             timeout: Duration::from_secs(30),
         }
@@ -45,7 +57,7 @@ impl FmpClientBuilder {
 
     /// Set the API key
     pub fn api_key(mut self, api_key: impl Into<String>) -> Self {
-        self.config.api_key = api_key.into();
+        self.config.api_key = Secret::new(api_key.into());
         self
     }
 
@@ -63,10 +75,10 @@ impl FmpClientBuilder {
 
     /// Build the client
     pub fn build(self) -> Result<FmpClient> {
-        let api_key = if self.config.api_key.is_empty() {
+        let api_key = if self.config.api_key.expose().is_empty() {
             std::env::var("FMP_API_KEY").map_err(|_| Error::MissingApiKey)?
         } else {
-            self.config.api_key
+            self.config.api_key.expose().clone()
         };
 
         let http_client = Client::builder().timeout(self.config.timeout).build()?;
@@ -359,5 +371,24 @@ mod tests {
             client.build_url("quote"),
             format!("{}/quote", FMP_API_BASE_URL)
         );
+    }
+}
+
+#[cfg(test)]
+mod debug_redaction {
+    use super::*;
+
+    #[test]
+    fn debug_omits_api_key() {
+        let config = FmpConfig {
+            api_key: Secret::new("SENTINEL_KEY".to_string()),
+            base_url: "https://visible.example".to_string(),
+            ..Default::default()
+        };
+        for text in [format!("{config:?}"), format!("{:?}", config.clone())] {
+            assert!(!text.contains("SENTINEL_KEY"), "{text}");
+            // control: a non-secret field still prints
+            assert!(text.contains("https://visible.example"), "{text}");
+        }
     }
 }

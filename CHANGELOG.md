@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-04
+
+### Security
+- the Debug output of FmpConfig and ProductionConfig no longer includes the API key
+
+### Breaking
+- `FmpConfig::api_key` and `ProductionConfig::api_key` are now `fmp_rs::Secret<String>` (from `redactant`), not `String`: build with `Secret::new(..)`, read with `.expose()`.
 
 ## [0.3.2] - 2026-12-04
 - chrono removed (RUSTSEC-2026-0543). Only tests and examples used it; they now use `jiff`, a dev-dependency. The `deny.toml` ignore is dropped. No public API change.

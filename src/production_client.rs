@@ -4,6 +4,7 @@ use crate::bulk_processing::{BulkProcessingConfig, ChunkProcessor};
 use crate::cache::{CacheConfig, IntelligentCache, SmartCacheStrategy};
 use crate::error::{Error, Result};
 use crate::production::{Metrics, PoolConfig, ProductionExecutor, RateLimitConfig, RetryConfig};
+use redactant::Secret;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::sync::Arc;
@@ -11,10 +12,10 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 /// Production-grade FMP client configuration
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ProductionConfig {
     /// API key for authentication
-    pub api_key: String,
+    pub api_key: Secret<String>,
     /// Base URL for the API
     pub base_url: String,
     /// Request timeout
@@ -35,10 +36,29 @@ pub struct ProductionConfig {
     pub enable_tracing: bool,
 }
 
+// By hand because `Secret` is deliberately not `Clone`.
+impl Clone for ProductionConfig {
+    fn clone(&self) -> Self {
+        Self {
+            api_key: Secret::new(self.api_key.expose().clone()),
+            base_url: self.base_url.clone(),
+            timeout: self.timeout,
+            rate_limit: self.rate_limit.clone(),
+            pool: self.pool.clone(),
+            retry: self.retry.clone(),
+            cache: self.cache.clone(),
+            bulk_processing: self.bulk_processing.clone(),
+            enable_caching: self.enable_caching,
+            enable_metrics: self.enable_metrics,
+            enable_tracing: self.enable_tracing,
+        }
+    }
+}
+
 impl Default for ProductionConfig {
     fn default() -> Self {
         Self {
-            api_key: std::env::var("FMP_API_KEY").unwrap_or_default(),
+            api_key: Secret::new(std::env::var("FMP_API_KEY").unwrap_or_default()),
             base_url: "https://financialmodelingprep.com/stable".to_string(),
             timeout: Duration::from_secs(30),
             rate_limit: RateLimitConfig::default(),
@@ -63,7 +83,7 @@ pub struct ProductionFmpClient {
 impl ProductionFmpClient {
     /// Create a new production client
     pub async fn new(config: ProductionConfig) -> Result<Self> {
-        if config.api_key.is_empty() {
+        if config.api_key.expose().is_empty() {
             return Err(Error::MissingApiKey);
         }
 
@@ -135,7 +155,7 @@ impl ProductionFmpClient {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .body(params.to_string());
         } else {
-            request_builder = request_builder.query(&[("apikey", &self.config.api_key)]);
+            request_builder = request_builder.query(&[("apikey", self.config.api_key.expose())]);
         }
 
         // Execute with production features
@@ -303,7 +323,7 @@ impl ProductionClientBuilder {
     }
 
     pub fn api_key(mut self, api_key: impl Into<String>) -> Self {
-        self.config.api_key = api_key.into();
+        self.config.api_key = Secret::new(api_key.into());
         self
     }
 
@@ -403,7 +423,7 @@ mod tests {
     #[tokio::test]
     async fn test_production_client_builder() {
         let config = ProductionConfig {
-            api_key: "test_key".to_string(),
+            api_key: Secret::new("test_key".to_string()),
             enable_caching: false,
             enable_metrics: false,
             enable_tracing: false,
@@ -417,7 +437,7 @@ mod tests {
     #[tokio::test]
     async fn test_health_check() {
         let config = ProductionConfig {
-            api_key: "test_key".to_string(),
+            api_key: Secret::new("test_key".to_string()),
             enable_tracing: false,
             ..Default::default()
         };
@@ -425,5 +445,24 @@ mod tests {
         let client = ProductionFmpClient::new(config).await.unwrap();
         // Health check will fail without real API key, but should not panic
         let _result = client.health_check().await;
+    }
+}
+
+#[cfg(test)]
+mod debug_redaction {
+    use super::*;
+
+    #[test]
+    fn debug_omits_api_key() {
+        let config = ProductionConfig {
+            api_key: Secret::new("SENTINEL_KEY".to_string()),
+            base_url: "https://visible.example".to_string(),
+            ..Default::default()
+        };
+        for text in [format!("{config:?}"), format!("{:?}", config.clone())] {
+            assert!(!text.contains("SENTINEL_KEY"), "{text}");
+            // control: a non-secret field still prints
+            assert!(text.contains("https://visible.example"), "{text}");
+        }
     }
 }

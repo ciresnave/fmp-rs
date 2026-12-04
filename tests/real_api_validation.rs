@@ -3,6 +3,7 @@
 //! This test validates production features using actual FMP API calls.
 //! Set FMP_API_KEY environment variable to run these tests.
 
+use fmp_rs::Secret;
 use fmp_rs::{CacheConfig, ProductionConfig, ProductionFmpClient, RateLimitConfig, RetryConfig};
 use serde_json::Value;
 use std::env;
@@ -31,7 +32,7 @@ async fn test_real_api_basic_quote() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: true,
         enable_metrics: true,
         enable_tracing: false,
@@ -67,7 +68,7 @@ async fn test_real_api_caching_effectiveness() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: true,
         enable_metrics: true,
         cache: CacheConfig {
@@ -125,7 +126,7 @@ async fn test_real_api_retry_behavior() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: false, // Disable caching to ensure we hit API
         retry: RetryConfig {
             max_retries: 2,
@@ -181,7 +182,7 @@ async fn test_real_api_rate_limiting() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: false,
         rate_limit: RateLimitConfig {
             max_requests_per_second: 2, // Very conservative
@@ -227,7 +228,7 @@ async fn test_real_api_bulk_processing() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: true,
         ..Default::default()
     };
@@ -277,7 +278,7 @@ async fn test_real_api_performance_metrics() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_caching: true,
         enable_metrics: true,
         ..Default::default()
@@ -325,7 +326,7 @@ async fn test_real_api_error_handling() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         timeout: Duration::from_millis(100), // Very short timeout
         retry: RetryConfig {
             max_retries: 1, // Limited retries
@@ -368,7 +369,7 @@ async fn test_real_api_connection_health() {
 
     let api_key = get_api_key().unwrap();
     let config = ProductionConfig {
-        api_key,
+        api_key: Secret::new(api_key),
         enable_metrics: true,
         ..Default::default()
     };

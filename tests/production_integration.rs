@@ -1,5 +1,6 @@
 //! Integration tests for production features
 
+use fmp_rs::Secret;
 use fmp_rs::{
     BulkProcessingConfig, CacheConfig, ChunkProcessor, IntelligentCache, ProductionConfig,
     ProductionFmpClient, RateLimitConfig, RetryConfig, SmartCacheStrategy,
@@ -9,7 +10,7 @@ use std::time::Duration;
 #[tokio::test]
 async fn test_production_client_initialization() {
     let config = ProductionConfig {
-        api_key: "test_key".to_string(),
+        api_key: Secret::new("test_key".to_string()),
         enable_caching: false,
         enable_metrics: true,
         enable_tracing: false,
