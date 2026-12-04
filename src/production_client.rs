@@ -256,8 +256,7 @@ impl ProductionFmpClient {
 
     /// Get a quote for a single symbol
     pub async fn get_quote(&self, symbol: &str) -> Result<Vec<crate::models::quote::StockQuote>> {
-        let endpoint = format!("quote/{}", symbol);
-        self.get_cached(&endpoint, None).await
+        self.get_with_query("quote", &[("symbol", symbol)]).await
     }
 
     /// Get quotes for multiple symbols using bulk processing
@@ -393,7 +392,7 @@ impl<'a> ProductionQuote<'a> {
 
     pub async fn get_quote(&self, symbol: &str) -> Result<serde_json::Value> {
         self.client
-            .get_cached(&format!("/quote/{}", symbol), None)
+            .get_with_query("quote", &[("symbol", symbol)])
             .await
     }
 }

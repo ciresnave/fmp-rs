@@ -106,3 +106,25 @@ async fn errors_do_not_contain_the_key() {
         assert!(!shown.contains("SENTINEL_KEY"), "{shown}");
     }
 }
+
+#[tokio::test]
+async fn get_quote_and_wrapper_use_the_symbol_query_route() {
+    let quote = json!({"symbol": "A&B", "name": "n", "price": 1.5,
+        "changePercentage": 0.1, "change": 0.1, "dayLow": 1.0, "dayHigh": 2.0, "yearHigh": 2.0,
+        "yearLow": 1.0, "priceAvg50": 1.0, "priceAvg200": 1.0, "exchange": "NASDAQ",
+        "volume": 1, "open": 1.0, "previousClose": 1.0, "timestamp": 1});
+    let server = serve("/quote", &[("symbol", "A&B")], json!([quote])).await;
+    let c = client(&server).await;
+    let direct = c.get_quote("A&B").await;
+    c.cleanup_cache().await;
+    let wrapped = c.quote().get_quote("A&B").await;
+
+    // control: the old `quote/{symbol}` shape is no longer requested
+    let sent = server.received_requests().await.unwrap();
+    assert!(!sent.is_empty());
+    for r in &sent {
+        assert_eq!(r.url.path(), "/quote", "{}", r.url.path());
+    }
+    assert_eq!(direct.unwrap()[0].symbol, "A&B");
+    assert_eq!(wrapped.unwrap()[0]["symbol"], "A&B");
+}
