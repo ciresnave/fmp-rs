@@ -249,32 +249,178 @@ impl News {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
-    async fn test_symbols_news_request_carries_tickers_and_key() {
-        use wiremock::matchers::{method, path, query_param};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/stock_news"))
-            .and(query_param("tickers", "AAPL,MSFT"))
-            .and(query_param("limit", "2"))
-            .and(query_param("apikey", "test_key"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
             .expect(1)
             .mount(&server)
             .await;
-        let client = FmpClient::builder()
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
             .api_key("test_key")
             .base_url(server.uri())
             .build()
+            .unwrap()
+    }
+
+    fn article() -> Value {
+        json!([{"symbol": "AAPL", "publishedDate": "2024-01-02", "title": "T",
+            "image": "i", "site": "s", "text": "x", "url": "u"}])
+    }
+
+    #[tokio::test]
+    async fn test_get_stock_news() {
+        let server = serve(
+            "/fmp/articles",
+            &[("page", "1"), ("limit", "5")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_stock_news(Some(1), Some(5))
+            .await
             .unwrap();
-        let news = News::new(client)
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_crypto_news() {
+        let server = serve(
+            "/crypto_news",
+            &[("page", "1"), ("limit", "5")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_crypto_news(Some(1), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_forex_news() {
+        let server = serve(
+            "/forex_news",
+            &[("page", "1"), ("limit", "5")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_forex_news(Some(1), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_general_news() {
+        let server = serve(
+            "/general_news",
+            &[("page", "1"), ("limit", "5")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_general_news(Some(1), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_symbol_news() {
+        let server = serve(
+            "/stock_news",
+            &[("tickers", "AAPL"), ("page", "1"), ("limit", "5")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_symbol_news("AAPL", Some(1), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_symbols_news() {
+        let server = serve(
+            "/stock_news",
+            &[("tickers", "AAPL,MSFT"), ("limit", "2")],
+            200,
+            article(),
+        )
+        .await;
+        let got = client(&server)
+            .news()
             .get_symbols_news(&["AAPL", "MSFT"], None, Some(2))
             .await
             .unwrap();
-        assert!(news.is_empty());
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_get_symbols_news_empty_array() {
+        let server = serve("/stock_news", &[("tickers", "")], 200, json!([])).await;
+        let got = client(&server)
+            .news()
+            .get_symbols_news(&[], None, None)
+            .await
+            .unwrap();
+        assert!(got.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_press_releases() {
+        let server = serve(
+            "/press-releases/AAPL",
+            &[("page", "1"), ("limit", "5")],
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "title": "T", "text": "x"}]),
+        )
+        .await;
+        let got = client(&server)
+            .news()
+            .get_press_releases("AAPL", Some(1), Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "T");
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/fmp/articles", &[], 401, body).await;
+        let result = client(&server).news().get_stock_news(None, None).await;
+        assert!(result.is_err());
     }
 
     #[test]
@@ -282,197 +428,5 @@ mod tests {
         let client = FmpClient::builder().api_key("test_key").build().unwrap();
         let news = News::new(client);
         assert!(!std::ptr::addr_of!(news.client).is_null());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_stock_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_stock_news(Some(0), Some(5)).await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-        assert!(!news.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_symbol_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_symbol_news("AAPL", Some(0), Some(5))
-            .await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-        assert!(!news.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_crypto_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_crypto_news(Some(0), Some(5)).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_forex_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_forex_news(Some(0), Some(5)).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_press_releases() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_press_releases("AAPL", Some(0), Some(5))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_symbols_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_symbols_news(&["AAPL", "MSFT"], Some(0), Some(10))
-            .await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-        // Should return news for the specified symbols
-        if !news.is_empty() {
-            assert!(news.iter().any(|n| {
-                n.symbol
-                    .as_ref()
-                    .is_some_and(|s| s == "AAPL" || s == "MSFT")
-            }));
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_general_news() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_general_news(Some(0), Some(20)).await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-        assert!(!news.is_empty());
-        // General news should have titles and dates
-        assert!(!news[0].title.is_empty());
-        assert!(!news[0].published_date.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_symbol_news_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_symbol_news("INVALID_SYMBOL_12345", Some(0), Some(5))
-            .await;
-        // Should handle gracefully - either empty result or error
-        if let Ok(news) = result {
-            assert!(news.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_news_pagination_limits() {
-        let client = FmpClient::new().unwrap();
-
-        // Test large page number
-        let result = client.news().get_stock_news(Some(1000), Some(5)).await;
-        if let Ok(news) = result {
-            assert!(news.is_empty())
-        }
-
-        // Test large limit
-        let result = client.news().get_stock_news(Some(0), Some(1000)).await;
-        assert!(result.is_ok()); // Should handle large limits
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_symbols_news_empty_array() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_symbols_news(&[], Some(0), Some(5)).await;
-        // Should handle empty symbols array
-        if let Ok(news) = result {
-            assert!(news.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_symbols_news_mixed_valid_invalid() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_symbols_news(&["AAPL", "INVALID_SYM", "MSFT"], Some(0), Some(10))
-            .await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-        // Should return news for valid symbols, may skip invalid ones
-        if !news.is_empty() {
-            assert!(news.iter().any(|n| {
-                n.symbol
-                    .as_ref()
-                    .is_some_and(|s| s == "AAPL" || s == "MSFT")
-            }));
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_news_zero_page_limit() {
-        let client = FmpClient::new().unwrap();
-
-        // Test zero limit
-        let result = client.news().get_stock_news(Some(0), Some(0)).await;
-        if let Ok(news) = result {
-            assert!(news.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_press_releases_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .news()
-            .get_press_releases("INVALID_SYMBOL_12345", Some(0), Some(5))
-            .await;
-        // Should handle invalid symbols gracefully
-        if let Ok(releases) = result {
-            assert!(releases.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_news_data_validation() {
-        let client = FmpClient::new().unwrap();
-        let result = client.news().get_stock_news(Some(0), Some(5)).await;
-        assert!(result.is_ok());
-        let news = result.unwrap();
-
-        if !news.is_empty() {
-            let article = &news[0];
-            // Validate required fields are present
-            assert!(!article.title.is_empty());
-            assert!(!article.published_date.is_empty());
-            // URL should be valid if present
-            if !article.url.is_empty() {
-                let url = &article.url;
-                assert!(url.starts_with("http://") || url.starts_with("https://"));
-            }
-        }
     }
 }

@@ -230,191 +230,268 @@ impl Charts {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[test]
-    fn test_new() {
-        let client = FmpClient::builder().api_key("test_key").build().unwrap();
-        let _ = Charts::new(client);
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
     }
 
-    // Golden path tests
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn eod() -> Value {
+        let mut row = json!({"date": "2024-01-02", "label": "x", "volume": 7,
+            "unadjustedVolume": 7});
+        for key in [
+            "open",
+            "high",
+            "low",
+            "close",
+            "adjClose",
+            "change",
+            "changePercent",
+            "vwap",
+            "changeOverTime",
+        ] {
+            row[key] = json!(1.5);
+        }
+        json!([row])
+    }
+
+    fn bar() -> Value {
+        json!([{"date": "2024-01-02", "open": 1.5, "high": 1.5, "low": 1.5, "close": 1.5,
+            "volume": 7}])
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_historical_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/historical-price-eod/full",
+            &[("symbol", "AAPL")],
+            200,
+            eod(),
+        )
+        .await;
+        let got = client(&server)
             .charts()
             .get_historical_prices("AAPL", None, None)
-            .await;
-        assert!(result.is_ok());
-        let prices = result.unwrap();
-        assert!(!prices.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_historical_prices_with_date_range() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/historical-price-eod/full",
+            &[
+                ("symbol", "AAPL"),
+                ("from", "2024-01-01"),
+                ("to", "2024-12-31"),
+            ],
+            200,
+            eod(),
+        )
+        .await;
+        let got = client(&server)
             .charts()
             .get_historical_prices("AAPL", Some("2024-01-01"), Some("2024-12-31"))
-            .await;
-        assert!(result.is_ok());
-        let prices = result.unwrap();
-        assert!(!prices.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_1min_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_1min_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
+        let server = serve("/historical-chart/1min", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
+            .charts()
+            .get_1min_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_5min_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_5min_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
+        let server = serve("/historical-chart/5min", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
+            .charts()
+            .get_5min_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_15min_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_15min_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
+        let server = serve("/historical-chart/15min", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
+            .charts()
+            .get_15min_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_30min_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_30min_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
+        let server = serve("/historical-chart/30min", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
+            .charts()
+            .get_30min_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_1hour_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_1hour_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
+        let server = serve("/historical-chart/1hour", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
+            .charts()
+            .get_1hour_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_4hour_prices() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_4hour_prices("AAPL", None, None).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_dividends() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_historical_dividends("AAPL").await;
-        assert!(result.is_ok());
-        let dividends = result.unwrap();
-        assert!(!dividends.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_stock_splits() {
-        let client = FmpClient::new().unwrap();
-        let result = client.charts().get_stock_splits("AAPL").await;
-        assert!(result.is_ok());
-        // AAPL has had splits in the past
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_survivor_bias_free_eod() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve("/historical-chart/4hour", &[("symbol", "AAPL")], 200, bar()).await;
+        let got = client(&server)
             .charts()
-            .get_survivor_bias_free_eod("2024-01-01")
-            .await;
-        assert!(result.is_ok());
-        let prices = result.unwrap();
-        assert!(!prices.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_prices_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .charts()
-            .get_historical_prices("INVALID_SYMBOL_XYZ123", None, None)
-            .await;
-        // Should handle gracefully
-        if let Ok(prices) = result {
-            assert!(prices.is_empty());
-        }
+            .get_4hour_prices("AAPL", None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_dividends_no_dividends() {
-        let client = FmpClient::new().unwrap();
-        // Some symbols may not have dividends
-        let result = client.charts().get_historical_dividends("TSLA").await;
-        assert!(result.is_ok());
-        // May be empty if no dividends
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_stock_splits_no_splits() {
-        let client = FmpClient::new().unwrap();
-        // Some symbols may not have had splits
-        let result = client.charts().get_stock_splits("MSFT").await;
-        assert!(result.is_ok());
-        // May be empty if no splits
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_intraday_prices_with_date_range() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let params = [
+            ("symbol", "AAPL"),
+            ("from", "2024-01-01"),
+            ("to", "2024-12-31"),
+        ];
+        let server = serve("/historical-chart/5min", &params, 200, bar()).await;
+        let got = client(&server)
             .charts()
             .get_intraday_prices(
                 "AAPL",
                 Timeframe::FiveMinutes,
                 Some("2024-01-01"),
-                Some("2024-01-02"),
+                Some("2024-12-31"),
             )
-            .await;
-        assert!(result.is_ok());
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
     }
 
-    // Error handling tests
+    #[tokio::test]
+    async fn test_get_historical_dividends() {
+        let server = serve(
+            "/historical-price-full/stock_dividend/AAPL",
+            &[],
+            200,
+            json!([{"date": "2024-01-02", "label": "x", "adjDividend": 0.5, "dividend": 0.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .charts()
+            .get_historical_dividends("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].dividend, 0.5);
+    }
+
+    #[tokio::test]
+    async fn test_get_stock_splits() {
+        let server = serve(
+            "/historical-price-full/stock_split/AAPL",
+            &[],
+            200,
+            json!([{"date": "2024-01-02", "label": "x", "numerator": 4.0, "denominator": 1.0}]),
+        )
+        .await;
+        let got = client(&server)
+            .charts()
+            .get_stock_splits("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].numerator, 4.0);
+    }
+
+    #[tokio::test]
+    async fn test_get_survivor_bias_free_eod() {
+        let server = serve(
+            "/batch-request-end-of-day-prices",
+            &[("date", "2024-01-02")],
+            200,
+            eod(),
+        )
+        .await;
+        let got = client(&server)
+            .charts()
+            .get_survivor_bias_free_eod("2024-01-02")
+            .await
+            .unwrap();
+        assert_eq!(got[0].volume, 7);
+    }
+
+    #[tokio::test]
+    async fn test_empty_symbol() {
+        let server = serve(
+            "/historical-price-eod/full",
+            &[("symbol", "")],
+            200,
+            json!([]),
+        )
+        .await;
+        let got = client(&server)
+            .charts()
+            .get_historical_prices("", None, None)
+            .await
+            .unwrap();
+        assert!(got.is_empty());
+    }
+
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/historical-price-eod/full", &[], 401, body).await;
+        let result = client(&server)
             .charts()
             .get_historical_prices("AAPL", None, None)
             .await;
         assert!(result.is_err());
     }
 
-    #[tokio::test]
-    async fn test_empty_symbol() {
+    #[test]
+    fn test_new() {
         let client = FmpClient::builder().api_key("test_key").build().unwrap();
-        let result = client.charts().get_historical_prices("", None, None).await;
-        // Should handle gracefully
-        assert!(result.is_err() || result.unwrap().is_empty());
+        let _ = Charts::new(client);
     }
 }
