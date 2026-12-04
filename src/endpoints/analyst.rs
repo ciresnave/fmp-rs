@@ -56,7 +56,7 @@ impl Analyst {
             limit,
         };
         self.client
-            .get_with_query(&format!("v3/analyst-estimates/{}", symbol), &query)
+            .get_keyed(&format!("analyst-estimates/{}", symbol), &query)
             .await
     }
 
@@ -80,7 +80,7 @@ impl Analyst {
     /// ```
     pub async fn get_price_targets(&self, symbol: &str) -> Result<Vec<PriceTarget>> {
         self.client
-            .get_with_query(&format!("v4/price-target?symbol={}", symbol), &())
+            .get_keyed("price-target", &[("symbol", symbol)])
             .await
     }
 
@@ -107,7 +107,7 @@ impl Analyst {
         symbol: &str,
     ) -> Result<Vec<PriceTargetConsensus>> {
         self.client
-            .get_with_query(&format!("v4/price-target-consensus?symbol={}", symbol), &())
+            .get_keyed("price-target-consensus", &[("symbol", symbol)])
             .await
     }
 
@@ -135,7 +135,7 @@ impl Analyst {
     /// ```
     pub async fn get_grades(&self, symbol: &str) -> Result<Vec<AnalystGrade>> {
         self.client
-            .get_with_query(&format!("v3/grade/{}", symbol), &())
+            .get_keyed(&format!("grade/{}", symbol), &())
             .await
     }
 
@@ -164,7 +164,7 @@ impl Analyst {
         symbol: &str,
     ) -> Result<Vec<ConsensusSummary>> {
         self.client
-            .get_with_query(&format!("v3/rating/{}", symbol), &())
+            .get_keyed(&format!("rating/{}", symbol), &())
             .await
     }
 }
@@ -182,7 +182,36 @@ pub struct PriceTargetConsensus {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
 
     #[test]
     fn test_new() {
@@ -192,239 +221,86 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_estimates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve("/analyst-estimates/AAPL", &[("limit", "1")], 200, json!([{"symbol": "AAPL", "date": "2024-09-30", "estimatedRevenueLow": 7, "estimatedRevenueHigh": 7, "estimatedRevenueAvg": 7, "estimatedEbitdaLow": 7, "estimatedEbitdaHigh": 7, "estimatedEbitdaAvg": 7, "estimatedEbitLow": 7, "estimatedEbitHigh": 7, "estimatedEbitAvg": 7, "estimatedNetIncomeLow": 7, "estimatedNetIncomeHigh": 7, "estimatedNetIncomeAvg": 7, "estimatedSgaExpenseLow": 7, "estimatedSgaExpenseHigh": 7, "estimatedSgaExpenseAvg": 7,
+            "estimatedEpsAvg": 1.5, "estimatedEpsHigh": 2.0, "estimatedEpsLow": 1.0,
+            "numberAnalystEstimatedRevenue": 3, "numberAnalystsEstimatedEps": 4}])).await;
+        let got = client(&server)
             .analyst()
-            .get_estimates("AAPL", Some(Period::Annual), Some(5))
-            .await;
-        assert!(result.is_ok());
+            .get_estimates("AAPL", None, Some(1))
+            .await
+            .unwrap();
+        assert_eq!(got[0].estimated_eps_avg, 1.5);
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_price_targets() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_price_targets("AAPL").await;
-        assert!(result.is_ok());
+        let server = serve("/price-target", &[("symbol", "AAPL")], 200, json!([{"symbol": "AAPL", "publishedDate": "2024-01-02", "newsUrl": "u", "newsTitle": "t",
+            "analystName": "n", "priceTarget": 200.0, "adjPriceTarget": 200.0, "priceWhenPosted": 180.0,
+            "newsPublisher": "p", "newsBaseUrl": "b", "analystCompany": "c"}])).await;
+        let got = client(&server)
+            .analyst()
+            .get_price_targets("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].price_target, 200.0);
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_grades() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_grades("AAPL").await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_recommendation_consensus() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_recommendation_consensus("AAPL").await;
-        assert!(result.is_ok());
-    }
-
-    // Missing endpoint test
-    #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_price_target_consensus() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_price_target_consensus("AAPL").await;
-        assert!(result.is_ok());
-        let consensus = result.unwrap();
-
-        if !consensus.is_empty() {
-            let target = &consensus[0];
-            assert_eq!(target.symbol, "AAPL".to_string());
-            // Validate price target ranges
-            assert!(target.target_high >= target.target_low); // High should be >= low
-            assert!(target.target_high > 0.0 && target.target_low > 0.0); // Prices should be positive
-        }
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_analyst_data_with_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-
-        let invalid_symbol = "INVALID_STOCK_12345";
-
-        // Test all endpoints with invalid symbol
-        let estimates_result = client
+        let server = serve(
+            "/price-target-consensus",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL", "targetHigh": 3.0, "targetLow": 1.0,
+            "targetConsensus": 2.0, "targetMedian": 2.5}]),
+        )
+        .await;
+        let got = client(&server)
             .analyst()
-            .get_estimates(invalid_symbol, Some(Period::Annual), Some(5))
-            .await;
-        let targets_result = client.analyst().get_price_targets(invalid_symbol).await;
-        let consensus_result = client
-            .analyst()
-            .get_price_target_consensus(invalid_symbol)
-            .await;
-        let grades_result = client.analyst().get_grades(invalid_symbol).await;
-        let rec_consensus_result = client
-            .analyst()
-            .get_recommendation_consensus(invalid_symbol)
-            .await;
-
-        // All should handle gracefully - either empty results or errors
-        if let Ok(data) = estimates_result {
-            assert!(data.is_empty())
-        }
-
-        if let Ok(data) = targets_result {
-            assert!(data.is_empty())
-        }
-
-        if let Ok(data) = consensus_result {
-            assert!(data.is_empty())
-        }
-
-        if let Ok(data) = grades_result {
-            assert!(data.is_empty())
-        }
-
-        if let Ok(data) = rec_consensus_result {
-            assert!(data.is_empty())
-        }
+            .get_price_target_consensus("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].target_median, 2.5);
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_estimates_with_different_periods() {
-        let client = FmpClient::new().unwrap();
-
-        // Test both annual and quarterly periods
-        let annual_result = client
-            .analyst()
-            .get_estimates("AAPL", Some(Period::Annual), Some(3))
-            .await;
-        let quarterly_result = client
-            .analyst()
-            .get_estimates("AAPL", Some(Period::Quarter), Some(3))
-            .await;
-
-        assert!(annual_result.is_ok());
-        assert!(quarterly_result.is_ok());
-
-        let annual_estimates = annual_result.unwrap();
-        let quarterly_estimates = quarterly_result.unwrap();
-
-        // Should have different data for different periods
-        if !annual_estimates.is_empty() && !quarterly_estimates.is_empty() {
-            // Data should be structured correctly
-            assert_eq!(annual_estimates[0].symbol, "AAPL".to_string());
-            assert_eq!(quarterly_estimates[0].symbol, "AAPL".to_string());
-        }
+    async fn test_get_grades() {
+        let server = serve(
+            "/grade/AAPL",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "publishedDate": "2024-01-02", "gradingCompany": "c",
+            "newGrade": "Buy", "gradeAction": "upgrade"}]),
+        )
+        .await;
+        let got = client(&server).analyst().get_grades("AAPL").await.unwrap();
+        assert_eq!(got[0].new_grade, "Buy");
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_estimates_limit_parameter() {
-        let client = FmpClient::new().unwrap();
-
-        // Test with different limits
-        let small_limit_result = client
+    async fn test_get_recommendation_consensus() {
+        let server = serve(
+            "/rating/AAPL",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "strongBuy": 1, "buy": 2, "hold": 3,
+            "sell": 4, "strongSell": 5, "consensus": "Hold"}]),
+        )
+        .await;
+        let got = client(&server)
             .analyst()
-            .get_estimates("AAPL", Some(Period::Annual), Some(2))
-            .await;
-        let large_limit_result = client
-            .analyst()
-            .get_estimates("AAPL", Some(Period::Annual), Some(10))
-            .await;
-
-        assert!(small_limit_result.is_ok());
-        assert!(large_limit_result.is_ok());
-
-        let small_estimates = small_limit_result.unwrap();
-        let large_estimates = large_limit_result.unwrap();
-
-        // Small limit should return <= 2 items
-        assert!(small_estimates.len() <= 2);
-
-        // Large limit should return more data (if available)
-        if !small_estimates.is_empty() && !large_estimates.is_empty() {
-            // Large limit should return at least as much data as small limit
-            assert!(large_estimates.len() >= small_estimates.len());
-        }
+            .get_recommendation_consensus("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].strong_sell, 5);
     }
 
     #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_price_targets_data_validation() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_price_targets("AAPL").await;
-        assert!(result.is_ok());
-
-        let targets = result.unwrap();
-        if !targets.is_empty() {
-            let target = &targets[0];
-
-            // Validate required fields
-            assert!(!target.symbol.is_empty());
-
-            // Validate price target values
-            assert!(target.price_target > 0.0); // Should be positive
-
-            // Validate analyst name
-            assert!(!target.analyst_name.is_empty()); // Should not be empty string
-
-            // Validate company name
-            assert!(!target.analyst_company.is_empty()); // Should not be empty string
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_grades_data_validation() {
-        let client = FmpClient::new().unwrap();
-        let result = client.analyst().get_grades("AAPL").await;
-        assert!(result.is_ok());
-
-        let grades = result.unwrap();
-        if !grades.is_empty() {
-            let grade = &grades[0];
-
-            // Validate symbol
-            assert_eq!(grade.symbol, "AAPL".to_string());
-
-            // Validate grade values
-            let new_grade = &grade.new_grade;
-            // Common analyst grades
-            let _valid_grades = vec![
-                "BUY",
-                "SELL",
-                "HOLD",
-                "STRONG_BUY",
-                "STRONG_SELL",
-                "OUTPERFORM",
-                "UNDERPERFORM",
-                "NEUTRAL",
-                "OVERWEIGHT",
-                "UNDERWEIGHT",
-            ];
-            // Should be a recognized grade or at least not empty
-            assert!(!new_grade.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_multiple_symbols_consistency() {
-        let client = FmpClient::new().unwrap();
-
-        let symbols = vec!["AAPL", "MSFT", "GOOGL"];
-
-        for symbol in symbols {
-            let result = client.analyst().get_price_targets(symbol).await;
-            assert!(result.is_ok());
-
-            let targets = result.unwrap();
-            if !targets.is_empty() {
-                // Each result should be for the correct symbol
-                assert_eq!(targets[0].symbol, symbol.to_string());
-            }
-        }
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/grade/AAPL", &[], 401, body).await;
+        let result = client(&server).analyst().get_grades("AAPL").await;
+        assert!(result.is_err());
     }
 }
