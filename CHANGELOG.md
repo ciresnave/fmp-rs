@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quote.rs`: 13 live-key `#[ignore]` tests replaced by wiremock tests with SYNTHETIC bodies (not shape verification; 0 recorded, 13 synthetic). 273 `#[ignore]` tests remain.
 - `mutual_funds.rs`: 10 live-key `#[ignore]` tests replaced by wiremock tests that assert the date and search query parameters (0 recorded, 10 synthetic).
 - `forex.rs`: 8 live-key `#[ignore]` tests and 1 network-calling invalid-key test replaced by 7 wiremock tests (0 recorded, all SYNTHETIC bodies).
+- `commodities.rs`: 8 live-key `#[ignore]` tests and 1 network-calling invalid-key test replaced by 7 wiremock tests (0 recorded, all SYNTHETIC bodies).
 
 ## [0.4.0] - 2026-12-04
 
