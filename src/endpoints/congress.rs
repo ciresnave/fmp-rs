@@ -297,141 +297,196 @@ impl Congress {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    fn create_test_client() -> FmpClient {
-        FmpClient::builder().api_key("test_key").build().unwrap()
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
     }
 
-    fn get_test_congress() -> Congress {
-        Congress::new(create_test_client())
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_get_congressional_trades() {
+        let server = serve("/v4/senate-trading", &[], 200, json!([{"ticker": "AAPL"}])).await;
+        let got = client(&server)
+            .congress()
+            .get_congressional_trades(None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].ticker.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_congressional_trades_by_symbol() {
+        let server = serve(
+            "/v4/senate-trading",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"ticker": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_congressional_trades(Some("AAPL"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].ticker.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_house_trades() {
+        let server = serve(
+            "/v4/senate-trading-rss",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"ticker": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_house_trades(Some("AAPL"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].ticker.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_insider_trades() {
+        let server = serve(
+            "/v4/insider-trading",
+            &[("symbol", "AAPL"), ("page", "2")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_insider_trades("AAPL", Some(2))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_insider_stats() {
+        let server = serve(
+            "/v4/insider-trading-transaction-type",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_insider_stats("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_insider_roster() {
+        let server = serve(
+            "/v4/mapper-cik-company",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_insider_roster("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_get_congressional_summary() {
+        let server = serve(
+            "/v4/senate-disclosure",
+            &[],
+            200,
+            json!([{"representative": "A B"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_congressional_summary(None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].representative.as_deref(), Some("A B"));
+    }
+
+    #[tokio::test]
+    async fn test_get_congressional_summary_specific() {
+        let server = serve(
+            "/v4/senate-disclosure",
+            &[("representative", "A B")],
+            200,
+            json!([{"representative": "A B"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_congressional_summary(Some("A B"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].representative.as_deref(), Some("A B"));
+    }
+
+    #[tokio::test]
+    async fn test_get_insider_ownership() {
+        let server = serve(
+            "/v4/insider-trading-statistics",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .congress()
+            .get_insider_ownership("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/v4/insider-trading-transaction-type", &[], 401, body).await;
+        let result = client(&server).congress().get_insider_stats("AAPL").await;
+        assert!(result.is_err());
     }
 
     #[test]
     fn test_new() {
-        let client = create_test_client();
+        let client = FmpClient::builder().api_key("test_key").build().unwrap();
         let _congress = Congress::new(client);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_congressional_trades() {
-        let congress = get_test_congress();
-        let result = congress.get_congressional_trades(None).await;
-        assert!(result.is_ok());
-
-        let trades = result.unwrap();
-        if !trades.is_empty() {
-            let trade = &trades[0];
-            assert!(trade.representative.is_some() || trade.ticker.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_congressional_trades_by_symbol() {
-        let congress = get_test_congress();
-        let result = congress.get_congressional_trades(Some("AAPL")).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_house_trades() {
-        let congress = get_test_congress();
-        let result = congress.get_house_trades(Some("TSLA")).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_insider_trades() {
-        let congress = get_test_congress();
-        let result = congress.get_insider_trades("AAPL", Some(0)).await;
-        assert!(result.is_ok());
-
-        let trades = result.unwrap();
-        if !trades.is_empty() {
-            let trade = &trades[0];
-            assert_eq!(trade.symbol.as_ref().unwrap(), "AAPL");
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_insider_trades_pagination() {
-        let congress = get_test_congress();
-        let page0 = congress.get_insider_trades("MSFT", Some(0)).await;
-        let page1 = congress.get_insider_trades("MSFT", Some(1)).await;
-
-        assert!(page0.is_ok());
-        assert!(page1.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_insider_stats() {
-        let congress = get_test_congress();
-        let result = congress.get_insider_stats("GOOGL").await;
-        assert!(result.is_ok());
-
-        let stats = result.unwrap();
-        if !stats.is_empty() {
-            let stat = &stats[0];
-            assert!(stat.symbol.is_some() || stat.company_name.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_insider_roster() {
-        let congress = get_test_congress();
-        let result = congress.get_insider_roster("NVDA").await;
-        assert!(result.is_ok());
-
-        let roster = result.unwrap();
-        if !roster.is_empty() {
-            let insider = &roster[0];
-            assert!(insider.name.is_some() || insider.title.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_congressional_summary() {
-        let congress = get_test_congress();
-        let result = congress.get_congressional_summary(None).await;
-        assert!(result.is_ok());
-
-        let summaries = result.unwrap();
-        if !summaries.is_empty() {
-            let summary = &summaries[0];
-            assert!(summary.representative.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_congressional_summary_specific() {
-        let congress = get_test_congress();
-        let result = congress
-            .get_congressional_summary(Some("Nancy Pelosi"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_insider_ownership() {
-        let congress = get_test_congress();
-        let result = congress.get_insider_ownership("AMZN").await;
-        assert!(result.is_ok());
-
-        let ownership = result.unwrap();
-        if !ownership.is_empty() {
-            let data = &ownership[0];
-            assert!(data.symbol.is_some() || data.company_name.is_some());
-        }
     }
 
     // Model serialization tests
@@ -487,58 +542,5 @@ mod tests {
         let deserialized: InsiderTrade = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.symbol, trade.symbol);
         assert_eq!(deserialized.reporting_name, trade.reporting_name);
-    }
-
-    // Additional edge case tests
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_invalid_symbol_edge_cases() {
-        let congress = get_test_congress();
-
-        // Test with invalid symbols
-        let result1 = congress.get_congressional_trades(Some("INVALID_XYZ")).await;
-        let result2 = congress.get_insider_trades("INVALID_XYZ", Some(1)).await;
-        let result3 = congress.get_insider_stats("INVALID_XYZ").await;
-
-        // All should handle gracefully - either empty results or errors
-        assert!(result1.is_ok());
-        assert!(result2.is_ok());
-        assert!(result3.is_ok());
-
-        if let Ok(trades) = result1 {
-            assert!(trades.is_empty());
-        }
-        if let Ok(insider_trades) = result2 {
-            assert!(insider_trades.is_empty());
-        }
-        if let Ok(stats) = result3 {
-            assert!(stats.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_pagination_edge_cases() {
-        let congress = get_test_congress();
-
-        // Test with large page number that should return empty results
-        let result = congress.get_insider_trades("AAPL", Some(99999)).await;
-        assert!(result.is_ok());
-        let trades = result.unwrap();
-        assert!(trades.is_empty() || trades.len() <= 100); // Should not exceed reasonable limits
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_congressional_trades_no_symbol() {
-        let congress = get_test_congress();
-        let result = congress.get_congressional_trades(None).await;
-        assert!(result.is_ok());
-        // Should return general congressional trades
-        let trades = result.unwrap();
-        if !trades.is_empty() {
-            assert!(trades[0].representative.is_some() || trades[0].ticker.is_some());
-        }
     }
 }

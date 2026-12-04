@@ -180,9 +180,7 @@ impl CompanyInfo {
             apikey: &'a str,
         }
 
-        let url = self
-            .client
-            .build_url(&format!("/company-outlook?symbol={}", symbol));
+        let url = self.client.build_url("/company-outlook");
         self.client
             .get_with_query(
                 &url,
@@ -325,180 +323,269 @@ impl CompanyInfo {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn profile() -> Value {
+        let mut row = json!({"price": 1.5, "beta": 1.0, "averageVolume": 2, "marketCap": 3,
+            "lastDividend": 0.5, "change": 0.1, "defaultImage": false});
+        for key in [
+            "range",
+            "currency",
+            "cik",
+            "isin",
+            "cusip",
+            "exchangeFullName",
+            "exchange",
+            "industry",
+            "website",
+            "description",
+            "ceo",
+            "sector",
+            "country",
+            "fullTimeEmployees",
+            "phone",
+            "address",
+            "city",
+            "state",
+            "zip",
+            "image",
+            "ipoDate",
+        ] {
+            row[key] = json!("x");
+        }
+        row["symbol"] = json!("AAPL");
+        row["companyName"] = json!("Apple Inc.");
+        for key in ["isEtf", "isActivelyTrading", "isAdr", "isFund"] {
+            row[key] = json!(false);
+        }
+        row
+    }
+
+    fn rating() -> Value {
+        let mut row = json!({"symbol": "AAPL", "date": "2024-01-02", "rating": "A"});
+        row["ratingScore"] = json!(1);
+        row["ratingRecommendation"] = json!("Buy");
+        for key in ["Dcf", "Roe", "Roa", "De", "Pe", "Pb"] {
+            row[format!("ratingDetails{key}Score")] = json!(1);
+            row[format!("ratingDetails{key}Recommendation")] = json!("Buy");
+        }
+        json!([row])
+    }
+
+    #[tokio::test]
+    async fn test_get_profile() {
+        let server = serve("/profile", &[("symbol", "AAPL")], 200, json!([profile()])).await;
+        let got = client(&server)
+            .company_info()
+            .get_profile("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_outlook() {
+        let server = serve(
+            "/company-outlook",
+            &[("symbol", "AAPL")],
+            200,
+            json!({"profile": profile()}),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_outlook("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got.profile.company_name, "Apple Inc.");
+    }
+
+    #[tokio::test]
+    async fn test_get_executives() {
+        let server = serve(
+            "/key-executives",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"title": "CEO", "name": "A B"}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_executives("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].title, "CEO");
+    }
+
+    #[tokio::test]
+    async fn test_get_market_cap() {
+        let server = serve(
+            "/market-capitalization",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "marketCap": 3}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_market_cap("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].market_cap, 3);
+    }
+
+    #[tokio::test]
+    async fn test_get_historical_market_cap_with_date_range() {
+        let server = serve(
+            "/historical-market-capitalization",
+            &[
+                ("symbol", "AAPL"),
+                ("from", "2024-01-01"),
+                ("to", "2024-12-31"),
+            ],
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "marketCap": 3}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_historical_market_cap("AAPL", Some("2024-01-01"), Some("2024-12-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_share_float() {
+        let server = serve(
+            "/shares-float",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL", "freeFloat": 1.5, "floatShares": 2,
+            "outstandingShares": 3, "date": "2024-01-02"}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_share_float("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].float_shares, 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_peers() {
+        let server = serve(
+            "/stock-peers",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL", "peersList": ["MSFT"]}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_peers("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].peers, ["MSFT"]);
+    }
+
+    #[tokio::test]
+    async fn test_get_rating() {
+        let server = serve("/rating/AAPL", &[("symbol", "AAPL")], 200, rating()).await;
+        let got = client(&server)
+            .company_info()
+            .get_rating("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_historical_rating() {
+        let server = serve(
+            "/historical-rating/AAPL",
+            &[("symbol", "AAPL"), ("limit", "5")],
+            200,
+            rating(),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_historical_rating("AAPL", Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_core_info() {
+        let server = serve(
+            "/company-core-information",
+            &[("symbol", "AAPL")],
+            200,
+            json!([{"symbol": "AAPL", "cik": "1", "exchange": "NASDAQ"}]),
+        )
+        .await;
+        let got = client(&server)
+            .company_info()
+            .get_core_info("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_empty_symbol() {
+        let server = serve("/profile", &[("symbol", "")], 200, json!([])).await;
+        let got = client(&server)
+            .company_info()
+            .get_profile("")
+            .await
+            .unwrap();
+        assert!(got.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/profile", &[], 401, body).await;
+        let result = client(&server).company_info().get_profile("AAPL").await;
+        assert!(result.is_err());
+    }
 
     #[test]
     fn test_new() {
         let client = FmpClient::builder().api_key("test_key").build().unwrap();
         let _ = CompanyInfo::new(client);
-    }
-
-    // Golden path tests (require API key)
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_profile() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_profile("AAPL").await;
-        assert!(result.is_ok());
-        let profiles = result.unwrap();
-        assert!(!profiles.is_empty());
-        assert_eq!(profiles[0].symbol, "AAPL");
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_outlook() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_outlook("AAPL").await;
-        assert!(result.is_ok());
-        let outlook = result.unwrap();
-        assert_eq!(outlook.profile.symbol, "AAPL");
-        assert!(outlook.profile.company_name.contains("Apple"));
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_rating() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_rating("AAPL").await;
-        assert!(result.is_ok());
-        let ratings = result.unwrap();
-        assert!(!ratings.is_empty());
-        assert_eq!(ratings[0].symbol, "AAPL");
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_rating() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .company_info()
-            .get_historical_rating("AAPL", Some(5))
-            .await;
-        assert!(result.is_ok());
-        let ratings = result.unwrap();
-        assert!(!ratings.is_empty());
-        assert!(ratings.len() <= 5);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_core_info() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_core_info("AAPL").await;
-        assert!(result.is_ok());
-        let info = result.unwrap();
-        assert!(!info.is_empty());
-        assert_eq!(info[0].symbol, "AAPL");
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_executives() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_executives("AAPL").await;
-        assert!(result.is_ok());
-        let execs = result.unwrap();
-        assert!(!execs.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_market_cap() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_market_cap("AAPL").await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_share_float() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_share_float("AAPL").await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_peers() {
-        let client = FmpClient::new().unwrap();
-        let result = client.company_info().get_peers("AAPL").await;
-        assert!(result.is_ok());
-        let peers = result.unwrap();
-        assert!(!peers.is_empty());
-        assert_eq!(peers[0].symbol, "AAPL");
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_profile_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .company_info()
-            .get_profile("INVALID_SYMBOL_XYZ123")
-            .await;
-        // Should either return empty vec or error
-        if let Ok(profiles) = result {
-            assert!(profiles.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_rating_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .company_info()
-            .get_rating("INVALID_SYMBOL_XYZ123")
-            .await;
-        // Should either return empty vec or error
-        if let Ok(ratings) = result {
-            assert!(ratings.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_market_cap_with_date_range() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .company_info()
-            .get_historical_market_cap("AAPL", Some("2024-01-01"), Some("2024-12-31"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_rating_with_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .company_info()
-            .get_historical_rating("AAPL", Some(3))
-            .await;
-        assert!(result.is_ok());
-        if let Ok(ratings) = result {
-            assert!(ratings.len() <= 3);
-        }
-    }
-
-    // Test error handling
-    #[tokio::test]
-    async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.company_info().get_profile("AAPL").await;
-        assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn test_empty_symbol() {
-        let client = FmpClient::builder().api_key("test_key").build().unwrap();
-        let result = client.company_info().get_profile("").await;
-        // Should handle gracefully
-        assert!(result.is_err() || result.unwrap().is_empty());
     }
 }
