@@ -34,6 +34,7 @@ logs/
 # Documentation build artifacts
 /docs/*
 !/docs/PATENT-SWEEP.md
+!/docs/CLAIMS.md
 /book/
 
 # Backup files
