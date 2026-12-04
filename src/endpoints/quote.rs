@@ -219,7 +219,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let quotes = client(&server).await.quote().get_quote("AAPL").await.unwrap();
+        let quotes = client(&server)
+            .await
+            .quote()
+            .get_quote("AAPL")
+            .await
+            .unwrap();
         assert_eq!(quotes.len(), 1);
         assert_eq!(quotes[0].symbol, "AAPL");
     }
@@ -310,15 +315,30 @@ mod tests {
     #[tokio::test]
     async fn test_get_all_etf_quotes() {
         let server = MockServer::start().await;
-        serve(&server, "/batch-etf-quotes", json!([full_quote("SPY", "NYSE")])).await;
-        let quotes = client(&server).await.quote().get_all_etf_quotes().await.unwrap();
+        serve(
+            &server,
+            "/batch-etf-quotes",
+            json!([full_quote("SPY", "NYSE")]),
+        )
+        .await;
+        let quotes = client(&server)
+            .await
+            .quote()
+            .get_all_etf_quotes()
+            .await
+            .unwrap();
         assert_eq!(quotes[0].symbol, "SPY");
     }
 
     #[tokio::test]
     async fn test_get_all_crypto_quotes() {
         let server = MockServer::start().await;
-        serve(&server, "/batch-crypto-quotes", json!([full_quote("BTCUSD", "CRYPTO")])).await;
+        serve(
+            &server,
+            "/batch-crypto-quotes",
+            json!([full_quote("BTCUSD", "CRYPTO")]),
+        )
+        .await;
         let quotes = client(&server)
             .await
             .quote()
@@ -331,7 +351,12 @@ mod tests {
     #[tokio::test]
     async fn test_get_all_forex_quotes() {
         let server = MockServer::start().await;
-        serve(&server, "/batch-forex-quotes", json!([full_quote("EURUSD", "FOREX")])).await;
+        serve(
+            &server,
+            "/batch-forex-quotes",
+            json!([full_quote("EURUSD", "FOREX")]),
+        )
+        .await;
         let quotes = client(&server)
             .await
             .quote()
@@ -376,7 +401,12 @@ mod tests {
     async fn test_get_quote_batch_empty_array() {
         let server = MockServer::start().await;
         serve(&server, "/batch-quote", json!([])).await;
-        let quotes = client(&server).await.quote().get_quote_batch(&[]).await.unwrap();
+        let quotes = client(&server)
+            .await
+            .quote()
+            .get_quote_batch(&[])
+            .await
+            .unwrap();
         assert!(quotes.is_empty());
     }
 
@@ -405,7 +435,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let quotes = client(&server).await.quote().get_quote("BRK.A").await.unwrap();
+        let quotes = client(&server)
+            .await
+            .quote()
+            .get_quote("BRK.A")
+            .await
+            .unwrap();
         assert_eq!(quotes[0].symbol, "BRK.A");
     }
 }

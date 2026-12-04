@@ -120,7 +120,11 @@ impl ProductionExecutor {
             .timeout(timeout)
             .pool_max_idle_per_host(pool_config.max_connections_per_host)
             .pool_idle_timeout(pool_config.idle_timeout)
-            .user_agent(concat!("fmp-rs/", env!("CARGO_PKG_VERSION"), " (Production)"))
+            .user_agent(concat!(
+                "fmp-rs/",
+                env!("CARGO_PKG_VERSION"),
+                " (Production)"
+            ))
             .gzip(true)
             .brotli(true);
         if pool_config.http2_prior_knowledge {

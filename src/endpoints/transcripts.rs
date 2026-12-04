@@ -275,7 +275,11 @@ mod tests {
             json!([{"symbol": "AAPL", "quarter": "Q1", "year": 2024, "date": "2024-02-01"}]),
         )
         .await;
-        let t = client.transcripts().get_transcript_list("AAPL", Some(2024)).await.unwrap();
+        let t = client
+            .transcripts()
+            .get_transcript_list("AAPL", Some(2024))
+            .await
+            .unwrap();
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].symbol.as_deref(), Some("AAPL"));
         assert_eq!(t[0].year, Some(2024));
@@ -289,7 +293,11 @@ mod tests {
             json!([{"symbol": "AAPL", "quarter": "Q4", "year": 2023}]),
         )
         .await;
-        let t = client.transcripts().get_transcript_list("AAPL", None).await.unwrap();
+        let t = client
+            .transcripts()
+            .get_transcript_list("AAPL", None)
+            .await
+            .unwrap();
         assert_eq!(t.len(), 1);
     }
 
@@ -301,7 +309,11 @@ mod tests {
             json!([{"symbol": "AAPL", "year": 2023, "quarter": "Q4", "content": "Thank you"}]),
         )
         .await;
-        let t = client.transcripts().get_earnings_transcript("AAPL", 2023, 4).await.unwrap();
+        let t = client
+            .transcripts()
+            .get_earnings_transcript("AAPL", 2023, 4)
+            .await
+            .unwrap();
         assert_eq!(t[0].symbol.as_deref(), Some("AAPL"));
         assert_eq!(t[0].year, Some(2023));
         assert_eq!(t[0].content.as_deref(), Some("Thank you"));
@@ -315,7 +327,11 @@ mod tests {
             json!([{"symbol": "AAPL", "title": "Results", "date": "2024-02-01"}]),
         )
         .await;
-        let r = client.transcripts().get_press_releases("AAPL", Some(10)).await.unwrap();
+        let r = client
+            .transcripts()
+            .get_press_releases("AAPL", Some(10))
+            .await
+            .unwrap();
         assert_eq!(r[0].title.as_deref(), Some("Results"));
         assert!(r[0].date.is_some());
     }
@@ -328,7 +344,11 @@ mod tests {
             json!([{"symbol": "MSFT", "title": "Update"}]),
         )
         .await;
-        let r = client.transcripts().get_press_releases("MSFT", None).await.unwrap();
+        let r = client
+            .transcripts()
+            .get_press_releases("MSFT", None)
+            .await
+            .unwrap();
         assert_eq!(r.len(), 1);
     }
 
@@ -352,7 +372,11 @@ mod tests {
     #[tokio::test]
     async fn test_get_conference_schedule_no_dates() {
         let (_s, client) = serve("/earning_calendar", &[], json!([])).await;
-        let c = client.transcripts().get_conference_schedule(None, None).await.unwrap();
+        let c = client
+            .transcripts()
+            .get_conference_schedule(None, None)
+            .await
+            .unwrap();
         assert!(c.is_empty());
     }
 
