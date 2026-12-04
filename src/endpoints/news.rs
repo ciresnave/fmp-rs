@@ -18,6 +18,15 @@ struct NewsQuery {
     limit: Option<u32>,
 }
 
+#[derive(Debug, Serialize)]
+struct TickerNewsQuery<'a> {
+    tickers: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<u32>,
+}
+
 impl News {
     pub(crate) fn new(client: FmpClient) -> Self {
         Self { client }
@@ -48,7 +57,7 @@ impl News {
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
         let query = NewsQuery { page, limit };
-        self.client.get_with_query("v3/fmp/articles", &query).await
+        self.client.get_keyed("fmp/articles", &query).await
     }
 
     /// Get news for a specific symbol
@@ -77,10 +86,12 @@ impl News {
         page: Option<u32>,
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
-        let query = NewsQuery { page, limit };
-        self.client
-            .get_with_query(&format!("v3/stock_news?tickers={}", symbol), &query)
-            .await
+        let query = TickerNewsQuery {
+            tickers: symbol,
+            page,
+            limit,
+        };
+        self.client.get_keyed("stock_news", &query).await
     }
 
     /// Get news for multiple symbols
@@ -111,10 +122,12 @@ impl News {
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
         let tickers = symbols.join(",");
-        let query = NewsQuery { page, limit };
-        self.client
-            .get_with_query(&format!("v3/stock_news?tickers={}", tickers), &query)
-            .await
+        let query = TickerNewsQuery {
+            tickers: &tickers,
+            page,
+            limit,
+        };
+        self.client.get_keyed("stock_news", &query).await
     }
 
     /// Get cryptocurrency news
@@ -142,7 +155,7 @@ impl News {
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
         let query = NewsQuery { page, limit };
-        self.client.get_with_query("v4/crypto_news", &query).await
+        self.client.get_keyed("crypto_news", &query).await
     }
 
     /// Get forex news
@@ -170,7 +183,7 @@ impl News {
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
         let query = NewsQuery { page, limit };
-        self.client.get_with_query("v4/forex_news", &query).await
+        self.client.get_keyed("forex_news", &query).await
     }
 
     /// Get general news (all types)
@@ -198,7 +211,7 @@ impl News {
         limit: Option<u32>,
     ) -> Result<Vec<NewsArticle>> {
         let query = NewsQuery { page, limit };
-        self.client.get_with_query("v4/general_news", &query).await
+        self.client.get_keyed("general_news", &query).await
     }
 
     /// Get press releases for a symbol
@@ -229,7 +242,7 @@ impl News {
     ) -> Result<Vec<PressRelease>> {
         let query = NewsQuery { page, limit };
         self.client
-            .get_with_query(&format!("v3/press-releases/{}", symbol), &query)
+            .get_keyed(&format!("press-releases/{}", symbol), &query)
             .await
     }
 }
@@ -237,6 +250,32 @@ impl News {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn test_symbols_news_request_carries_tickers_and_key() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/stock_news"))
+            .and(query_param("tickers", "AAPL,MSFT"))
+            .and(query_param("limit", "2"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap();
+        let news = News::new(client)
+            .get_symbols_news(&["AAPL", "MSFT"], None, Some(2))
+            .await
+            .unwrap();
+        assert!(news.is_empty());
+    }
 
     #[test]
     fn test_new() {

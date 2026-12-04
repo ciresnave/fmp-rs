@@ -168,8 +168,8 @@ impl Charts {
     /// ```
     pub async fn get_historical_dividends(&self, symbol: &str) -> Result<Vec<HistoricalDividend>> {
         self.client
-            .get_with_query(
-                &format!("v3/historical-price-full/stock_dividend/{}", symbol),
+            .get_keyed(
+                &format!("historical-price-full/stock_dividend/{}", symbol),
                 &(),
             )
             .await
@@ -195,8 +195,8 @@ impl Charts {
     /// ```
     pub async fn get_stock_splits(&self, symbol: &str) -> Result<Vec<StockSplit>> {
         self.client
-            .get_with_query(
-                &format!("v3/historical-price-full/stock_split/{}", symbol),
+            .get_keyed(
+                &format!("historical-price-full/stock_split/{}", symbol),
                 &(),
             )
             .await
@@ -223,10 +223,7 @@ impl Charts {
     /// ```
     pub async fn get_survivor_bias_free_eod(&self, date: &str) -> Result<Vec<HistoricalPrice>> {
         self.client
-            .get_with_query(
-                &format!("v4/batch-request-end-of-day-prices?date={}", date),
-                &(),
-            )
+            .get_keyed("batch-request-end-of-day-prices", &[("date", date)])
             .await
     }
 }
