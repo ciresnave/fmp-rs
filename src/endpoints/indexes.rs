@@ -194,106 +194,155 @@ impl Indexes {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    async fn serve(route: &str, status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn candle(date: &str) -> Value {
+        json!({"date": date, "open": 2000.0, "high": 2010.0, "low": 1990.0,
+               "close": 2005.5, "volume": 1000.0})
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_index_list() {
-        let client = FmpClient::new().unwrap();
-        let result = client.indexes().get_index_list().await;
-        assert!(result.is_ok());
-        let indexes = result.unwrap();
-        assert!(!indexes.is_empty());
+        let server = serve(
+            "/symbol/available-indexes",
+            200,
+            json!([{"symbol": "^GSPC", "name": "S&P 500"}]),
+        )
+        .await;
+        let list = client(&server).indexes().get_index_list().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].symbol, "^GSPC");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_index_quote() {
-        let client = FmpClient::new().unwrap();
-        let result = client.indexes().get_index_quote("^GSPC").await;
-        assert!(result.is_ok());
-        let quotes = result.unwrap();
-        assert!(!quotes.is_empty());
-        assert!(quotes[0].price.is_some());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_index_historical() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .indexes()
-            .get_index_historical("^GSPC", None, None)
+        for symbol in ["^GSPC", "^IXIC", "^DJI"] {
+            let server = serve(
+                &format!("/quote/{}", symbol.replace('^', "%5E")),
+                200,
+                json!([{"symbol": symbol, "price": 2005.5, "changesPercentage": 0.5}]),
+            )
             .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_index_constituents() {
-        let client = FmpClient::new().unwrap();
-        let result = client.indexes().get_index_constituents("^GSPC").await;
-        assert!(result.is_ok());
-        let constituents = result.unwrap();
-        assert!(!constituents.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_index_historical_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .indexes()
-            .get_index_historical("^GSPC", Some("2024-01-01"), Some("2024-01-31"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_major_indexes() {
-        let client = FmpClient::new().unwrap();
-        // S&P 500, Nasdaq, Dow Jones
-        for symbol in &["^GSPC", "^IXIC", "^DJI"] {
-            let result = client.indexes().get_index_quote(symbol).await;
-            assert!(result.is_ok());
+            let quotes = client(&server)
+                .indexes()
+                .get_index_quote(symbol)
+                .await
+                .unwrap();
+            assert_eq!(quotes[0].symbol, symbol);
+            assert_eq!(quotes[0].price, Some(2005.5));
+            assert_eq!(quotes[0].changes_percentage, Some(0.5));
         }
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_dow_jones_constituents() {
-        let client = FmpClient::new().unwrap();
-        let result = client.indexes().get_index_constituents("^DJI").await;
-        assert!(result.is_ok());
-        let constituents = result.unwrap();
-        // Dow Jones has 30 companies
-        assert!(constituents.len() <= 30);
+    async fn test_get_index_historical() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/%5EGSPC"))
+            .and(query_param_is_missing("from"))
+            .and(query_param_is_missing("to"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"historical": [candle("2024-01-02")]})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
+            .indexes()
+            .get_index_historical("^GSPC", None, None)
+            .await
+            .unwrap();
+        assert_eq!(history[0].date, "2024-01-02");
+        assert_eq!(history[0].close, 2005.5);
     }
 
-    // Error handling tests
+    #[tokio::test]
+    async fn test_index_historical_with_dates() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/%5EGSPC"))
+            .and(query_param("from", "2024-01-01"))
+            .and(query_param("to", "2024-01-31"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historical": []})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
+            .indexes()
+            .get_index_historical("^GSPC", Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert!(history.is_empty());
+    }
+
+    /// Pins the current path (`{symbol}_constituent`); not verified against FMP.
+    #[tokio::test]
+    async fn test_get_index_constituents() {
+        for name in ["sp500", "dowjones"] {
+            let server = serve(
+                &format!("/{name}_constituent"),
+                200,
+                json!([{"symbol": "AAPL", "subSector": "Hardware"}]),
+            )
+            .await;
+            let members = client(&server)
+                .indexes()
+                .get_index_constituents(name)
+                .await
+                .unwrap();
+            assert_eq!(members[0].symbol, "AAPL");
+            assert_eq!(members[0].sub_sector.as_deref(), Some("Hardware"));
+        }
+    }
+
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.indexes().get_index_list().await;
+        let server = serve(
+            "/symbol/available-indexes",
+            401,
+            json!({"Error Message": "Invalid API KEY."}),
+        )
+        .await;
+        let result = client(&server).indexes().get_index_list().await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client.indexes().get_index_quote("INVALIDINDEX123").await;
-        // Should return empty or error
-        if let Ok(quotes) = result {
-            assert!(quotes.is_empty())
-        }
+        let server = serve("/quote/INVALIDINDEX123", 200, json!([])).await;
+        let quotes = client(&server)
+            .indexes()
+            .get_index_quote("INVALIDINDEX123")
+            .await
+            .unwrap();
+        assert!(quotes.is_empty());
     }
 }
