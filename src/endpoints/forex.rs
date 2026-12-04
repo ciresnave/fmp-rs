@@ -199,104 +199,148 @@ impl Forex {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    async fn serve(route: &str, status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn candle(date: &str) -> Value {
+        json!({"date": date, "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15})
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_forex_list() {
-        let client = FmpClient::new().unwrap();
-        let result = client.forex().get_forex_list().await;
-        assert!(result.is_ok());
-        let pairs = result.unwrap();
-        assert!(!pairs.is_empty());
+        let server = serve(
+            "/symbol/available-forex-currency-pairs",
+            200,
+            json!([{"symbol": "EURUSD", "name": "EUR/USD"}]),
+        )
+        .await;
+        let pairs = client(&server).forex().get_forex_list().await.unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].symbol, "EURUSD");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_forex_quote() {
-        let client = FmpClient::new().unwrap();
-        let result = client.forex().get_forex_quote("EURUSD").await;
-        assert!(result.is_ok());
-        let quotes = result.unwrap();
-        assert!(!quotes.is_empty());
-        assert!(quotes[0].price.is_some());
+        for pair in ["EURUSD", "GBPUSD", "USDJPY"] {
+            let server = serve(
+                &format!("/quote/{pair}"),
+                200,
+                json!([{"symbol": pair, "price": 1.25, "changesPercentage": 0.5}]),
+            )
+            .await;
+            let quotes = client(&server).forex().get_forex_quote(pair).await.unwrap();
+            assert_eq!(quotes[0].symbol, pair);
+            assert_eq!(quotes[0].price, Some(1.25));
+            assert_eq!(quotes[0].changes_percentage, Some(0.5));
+        }
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_forex_historical() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/EURUSD"))
+            .and(query_param_is_missing("from"))
+            .and(query_param_is_missing("to"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"historical": [candle("2024-01-02")]})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
             .forex()
             .get_forex_historical("EURUSD", None, None)
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(history[0].date, "2024-01-02");
+        assert_eq!(history[0].close, 1.15);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_forex_intraday() {
-        let client = FmpClient::new().unwrap();
-        let result = client.forex().get_forex_intraday("EURUSD", "5min").await;
-        assert!(result.is_ok());
-        let intraday = result.unwrap();
-        assert!(!intraday.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_forex_historical_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/EURUSD"))
+            .and(query_param("from", "2024-01-01"))
+            .and(query_param("to", "2024-01-31"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historical": []})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
             .forex()
             .get_forex_historical("EURUSD", Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert!(history.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_forex_intraday() {
+        for interval in ["1min", "5min", "15min", "1hour"] {
+            let server = serve(
+                &format!("/historical-chart/{interval}/EURUSD"),
+                200,
+                json!([candle("2024-01-02 10:00:00")]),
+            )
             .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_forex_pairs() {
-        let client = FmpClient::new().unwrap();
-        for pair in &["EURUSD", "GBPUSD", "USDJPY"] {
-            let result = client.forex().get_forex_quote(pair).await;
-            assert!(result.is_ok());
+            let ticks = client(&server)
+                .forex()
+                .get_forex_intraday("EURUSD", interval)
+                .await
+                .unwrap();
+            assert_eq!(ticks[0].close, 1.15);
         }
     }
 
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_forex_intervals() {
-        let client = FmpClient::new().unwrap();
-        for interval in &["1min", "5min", "15min", "1hour"] {
-            let result = client.forex().get_forex_intraday("EURUSD", interval).await;
-            assert!(result.is_ok());
-        }
-    }
-
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.forex().get_forex_list().await;
+        let server = serve(
+            "/symbol/available-forex-currency-pairs",
+            401,
+            json!({"Error Message": "Invalid API KEY."}),
+        )
+        .await;
+        let result = client(&server).forex().get_forex_list().await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_invalid_pair() {
-        let client = FmpClient::new().unwrap();
-        let result = client.forex().get_forex_quote("INVALIDPAIR123").await;
-        // Should return empty or error
-        if let Ok(data) = result {
-            assert!(data.is_empty())
-        }
+        let server = serve("/quote/INVALIDPAIR123", 200, json!([])).await;
+        let quotes = client(&server)
+            .forex()
+            .get_forex_quote("INVALIDPAIR123")
+            .await
+            .unwrap();
+        assert!(quotes.is_empty());
     }
 }
