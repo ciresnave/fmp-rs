@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] (version set by the PM at gate time)
+## [0.5.0] - 2026-12-05 (allocated by pm-assist; **Breaking**)
 
 ### Fixed
 - `ProductionFmpClient` returned `Error::Json` for ordinary responses, health_check sent no API key, and get_quotes_bulk sent nothing and returned an empty result; fixed. Present in every published version (0.1.0, 0.1.1, 0.4.0; read from the published sources). Query parameters now go in the URL query with the key, not in the request body; `get_quotes_bulk` sends one `batch-quote` request per chunk. No signature changed. Tested against a mock server only.
