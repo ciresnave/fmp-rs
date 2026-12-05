@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] (version set by the PM at gate time)
+
+### Fixed
+- 20 methods in `stock_directory()` (5), `analyst()` (5), `news()` (7) and `charts()` (`get_historical_dividends`, `get_stock_splits`, `get_survivor_bias_free_eod`) passed a relative URL to the HTTP client, so every call failed with "builder error" and sent no API key. The path is now joined to the base URL (without the `v3/`/`v4/` prefix) and the key attached; symbol, date and ticker values that were spliced into the query string are now encoded parameters. NOT verified live: whether `/stable` serves these paths is unknown.
+- `company_info().get_outlook` sent `symbol` twice, once spliced unencoded into the URL; it is now one encoded parameter.
+
+### Tests
+- `stock_directory.rs`, `corporate_actions.rs`, `analyst.rs`, `market_performance.rs`, `esg.rs`: live-key `#[ignore]` tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies).
+- `economics.rs`, `company_info.rs`, `congress.rs`, `news.rs`, `charts.rs`, `sec_filings.rs`, `technical_indicators.rs`, `bulk.rs`, `financials.rs`: live-key and network-calling tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies). They pin the current paths, including the `/v4/` ones in `congress` that are unverified on `/stable`.
+- No `#[ignore]` tests remain. The six live-key tests and the empty `test_quote_with_mock` in `src/tests/mod.rs` are deleted; nothing now checks real FMP responses.
+
 ## [0.5.0] - 2026-12-05 (allocated by pm-assist; **Breaking**)
 
 ### Fixed
@@ -14,8 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ProductionFmpClient` `get_quote` (and `quote().get_quote`) requested `quote/{symbol}` and now requests `/stable/quote?symbol=`. The old shape returned 404 in a probe (`/quote/EURUSD`, one run, free-tier key), which this client reports as `Error::Api` with status 404; the same code is in 0.1.0, 0.1.1 and 0.4.0 (read from the published sources). Fixed in the next release. No signature changed.
 - Not fixed: `company_info().get_profile` on this client still requests `profile/{symbol}`; replacement unconfirmed.
 - Known, not fixed: a probe on 2026-12-04 (one run, free-tier key) got 404 with body `[]` from all 25 legacy-shaped `/stable` paths tried, including `quote/{symbol}`, `historical-price-full/`, `symbol/available-`, `{index}_constituent`, `stock-screener`, `stock_news`, `grade/`, `price-target`, `rating/` and the `v3/`/`v4/` bulk and congress paths. `FmpClient` methods that still request them can be expected to fail the same way. It cannot be told whether a route is gone or not on that plan; replacements are unconfirmed.
-- 20 methods in `stock_directory()` (5), `analyst()` (5), `news()` (7) and `charts()` (`get_historical_dividends`, `get_stock_splits`, `get_survivor_bias_free_eod`) passed a relative URL to the HTTP client, so every call failed with "builder error" and sent no API key. The path is now joined to the base URL (without the `v3/`/`v4/` prefix) and the key attached; symbol, date and ticker values that were spliced into the query string are now encoded parameters. NOT verified live: whether `/stable` serves these paths is unknown.
-- `company_info().get_outlook` sent `symbol` twice, once spliced unencoded into the URL; it is now one encoded parameter.
 
 ### Changed (behaviour)
 - `ProductionExecutor`: User-Agent is now `fmp-rs/<crate version> (Production)` (was a hard-coded `fmp-rs/1.0.0`); `PoolConfig::http2_prior_knowledge` now defaults to `false` and is only applied when set (it was forced on, which fails against HTTP/1.1 servers).
@@ -32,9 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `indexes.rs`: 8 live-key `#[ignore]` tests and 1 network-calling invalid-key test replaced by 7 wiremock tests (0 recorded, all SYNTHETIC bodies).
 - `dcf.rs`: 8 live-key `#[ignore]` tests and 2 network-calling tests replaced by 7 wiremock tests (0 recorded, all SYNTHETIC bodies).
 - `market_hours.rs`: 8 live-key `#[ignore]` tests replaced by 5 wiremock tests (0 recorded, all SYNTHETIC bodies).
-- `stock_directory.rs`, `corporate_actions.rs`, `analyst.rs`, `market_performance.rs`, `esg.rs`: live-key `#[ignore]` tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies).
-- `economics.rs`, `company_info.rs`, `congress.rs`, `news.rs`, `charts.rs`, `sec_filings.rs`, `technical_indicators.rs`, `bulk.rs`, `financials.rs`: live-key and network-calling tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies). They pin the current paths, including the `/v4/` ones in `congress` that are unverified on `/stable`.
-- No `#[ignore]` tests remain. The six live-key tests and the empty `test_quote_with_mock` in `src/tests/mod.rs` are deleted; nothing now checks real FMP responses.
+- 206 `#[ignore]` tests remain in the library tests.
 
 ## [0.4.0] - 2026-12-04
 
