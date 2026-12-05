@@ -255,12 +255,17 @@ mod tests {
     #[tokio::test]
     async fn test_get_quote_short() {
         let server = MockServer::start().await;
-        serve(
-            &server,
-            "/quote-short",
-            json!([{"symbol": "AAPL", "price": 344.35, "volume": 15515541}]),
-        )
-        .await;
+        Mock::given(method("GET"))
+            .and(path("/quote-short"))
+            .and(query_param("symbol", "AAPL"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!([{"symbol": "AAPL", "price": 344.35, "volume": 15515541}]),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
         let quotes = client(&server)
             .await
             .quote()
@@ -274,12 +279,13 @@ mod tests {
     #[tokio::test]
     async fn test_get_price_change() {
         let server = MockServer::start().await;
-        serve(
-            &server,
-            "/stock-price-change",
-            json!([{"symbol": "AAPL", "1D": 1.5, "5D": 2.0, "ytd": 10.0, "1Y": 20.0, "max": 5000.0}]),
-        )
-        .await;
+        Mock::given(method("GET"))
+            .and(path("/stock-price-change"))
+            .and(query_param("symbol", "AAPL"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"symbol": "AAPL", "1D": 1.5, "5D": 2.0, "ytd": 10.0, "1Y": 20.0, "max": 5000.0}])))
+            .expect(1)
+            .mount(&server)
+            .await;
         let changes = client(&server)
             .await
             .quote()

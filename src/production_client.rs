@@ -158,16 +158,18 @@ impl ProductionFmpClient {
         let value: serde_json::Value = self.executor.execute_request(request_builder).await?;
         let json_response = value.to_string();
 
+        // Parse before caching, so a body that does not fit `T` is never cached
+        let data = serde_json::from_str::<T>(&json_response)?;
+
         // Cache the response if appropriate
         if let Some(cache) = &self.cache {
             if SmartCacheStrategy::should_cache_endpoint(endpoint) {
                 let ttl = SmartCacheStrategy::get_ttl_for_endpoint(endpoint);
-                cache.set(cache_key, json_response.clone(), Some(ttl)).await;
+                cache.set(cache_key, json_response, Some(ttl)).await;
             }
         }
 
-        // Parse and return
-        serde_json::from_str(&json_response).map_err(Error::from)
+        Ok(data)
     }
 
     /// Execute API request with query parameters
@@ -176,11 +178,13 @@ impl ProductionFmpClient {
         T: DeserializeOwned,
         Q: Serialize,
     {
-        // Encode the query the way it will be sent
+        // Encode the added parameters the way they will be sent. A query already
+        // in `endpoint` is left out here: `get_cached` sends it with the URL.
+        let path = endpoint.split('?').next().unwrap_or(endpoint);
         let request = self
             .executor
             .client()
-            .get(self.build_url(endpoint))
+            .get(self.build_url(path))
             .query(query)
             .build()?;
         let query_string = request.url().query().unwrap_or("").to_string();
@@ -244,9 +248,16 @@ impl ProductionFmpClient {
 
     /// Get health status
     pub async fn health_check(&self) -> Result<bool> {
-        // Make a simple request to check API connectivity
+        // Not through the cache: a cached answer says nothing about the API now
+        let request = self
+            .executor
+            .client()
+            .get(self.build_url("search"))
+            .query(&[("query", "AAPL"), ("limit", "1")])
+            .query(&[("apikey", self.config.api_key.expose())]);
         match self
-            .get_cached::<serde_json::Value>("/search", Some("query=AAPL&limit=1"))
+            .executor
+            .execute_request::<serde_json::Value>(request)
             .await
         {
             Ok(_) => Ok(true),

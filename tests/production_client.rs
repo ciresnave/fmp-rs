@@ -128,3 +128,55 @@ async fn get_quote_and_wrapper_use_the_symbol_query_route() {
     assert_eq!(direct.unwrap()[0].symbol, "A&B");
     assert_eq!(wrapped.unwrap()[0]["symbol"], "A&B");
 }
+
+#[tokio::test]
+async fn a_query_in_the_endpoint_is_sent_once() {
+    let server = serve("/x", &[("a", "1"), ("b", "2")], json!({})).await;
+    let c = client(&server).await;
+    let _: Value = c.get_with_query("/x?a=1", &[("b", "2")]).await.unwrap();
+    let sent = server.received_requests().await.unwrap();
+    let keys: Vec<_> = sent[0].url.query_pairs().map(|(k, _)| k).collect();
+    assert_eq!(keys, ["a", "b", "apikey"]);
+}
+
+#[tokio::test]
+async fn health_check_is_not_answered_from_the_cache() {
+    let server = serve("/search", &[], json!([])).await;
+    let c = client(&server).await;
+    assert!(c.health_check().await.unwrap());
+    server.reset().await;
+    assert!(!c.health_check().await.unwrap());
+}
+
+#[tokio::test]
+async fn a_body_that_does_not_fit_the_type_is_not_cached() {
+    let server = serve("/x", &[], json!({"a": 1})).await;
+    let c = client(&server).await;
+    assert!(c.get_cached::<Vec<u8>>("/x", None).await.is_err());
+    assert!(c.get_cached::<Value>("/x", None).await.is_ok());
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn zero_chunk_size_is_an_error() {
+    let server = MockServer::start().await;
+    let c = ProductionFmpClient::new(ProductionConfig {
+        api_key: Secret::new("SENTINEL_KEY".to_string()),
+        base_url: server.uri(),
+        enable_tracing: false,
+        bulk_processing: fmp_rs::BulkProcessingConfig {
+            chunk_size: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        c.get_quotes_bulk(&["AAPL"]),
+    )
+    .await
+    .expect("must not loop");
+    assert!(done.is_err());
+}
