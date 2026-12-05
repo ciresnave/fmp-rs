@@ -9,16 +9,18 @@ No test here talks to FMP with a live key, so none of them shows that an endpoin
 | "all FMP categories" | none | Unchecked |
 | "Complete data models with full type safety" | `git grep -E 'Value>' -- src/endpoints` has hits | Not true as worded: some methods return untyped JSON |
 | Quotes, company, financials and other listed categories | `cargo test` (wiremock, mostly synthetic bodies) | Shows our request paths and parsing of our own bodies only. See ROADMAP "Probe legacy-shaped paths" |
-| "Intelligent caching, smart TTL per endpoint" | `cargo test --lib cache` | TTL table and cache type are tested. Caching is wired only into `ProductionFmpClient`, which is broken (below). `FmpClient` does not cache |
-| "Performance monitoring, metrics and health checks" | none that asserts a success | Only on `ProductionFmpClient`; broken (below) |
+| "Intelligent caching, smart TTL per endpoint" | `cargo test --lib cache` | TTL table and cache type are tested. Caching is wired only into `ProductionFmpClient` (mock-server tests only). `FmpClient` does not cache |
+| "Performance monitoring, metrics and health checks" | none that asserts a success | Only on `ProductionFmpClient`; mock-server tests only |
 | "Async/await native" | `cargo test` | Holds |
 | "Rich error handling" | `cargo test` | `Error` type exists; the README `match` snippet is not compiled |
 | "Comprehensive examples" | `cargo build --examples` | Compile check only |
 | Code snippets in README | none | README is not doctested |
 | `fmp-rs = "0.1"` in Installation | `Cargo.toml` says 0.4.0 | Stale |
-| "Production-ready" | none | Not supported while the defects below stand |
+| "Production-ready" | none | Unchecked against live FMP; one defect below is still open |
 
 ## `ProductionFmpClient` defects
+
+Items 1 to 3 and `get_quote` are fixed after 0.4.0 (see CHANGELOG; mock server only). Still open: `get_profile`.
 
 Reproduced 2026-12-04 with a temporary wiremock test (not committed):
 
