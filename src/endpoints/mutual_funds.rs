@@ -288,6 +288,17 @@ impl MutualFunds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn mock_client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
 
     fn create_test_client() -> FmpClient {
         FmpClient::builder().api_key("test_key").build().unwrap()
@@ -300,137 +311,169 @@ mod tests {
         // Test passes if no panic occurs
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_search_funds_no_query() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().search_funds(None).await;
-        assert!(result.is_ok());
-
-        let funds = result.unwrap();
-        if !funds.is_empty() {
-            let first_fund = &funds[0];
-            // Should have at least symbol or name
-            assert!(first_fund.symbol.is_some() || first_fund.name.is_some());
-            println!("Found {} mutual funds", funds.len());
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund"))
+            .and(query_param("apikey", "test_key"))
+            .and(query_param_is_missing("query"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"symbol": "VTSAX", "fundFamily": "Vanguard", "expenseRatio": 0.0004, "yield": 1.3}])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .search_funds(None)
+            .await
+            .unwrap();
+        assert_eq!(result[0].fund_family.as_deref(), Some("Vanguard"));
+        assert_eq!(result[0].expense_ratio, Some(0.0004));
+        assert_eq!(result[0].yield_, Some(1.3));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_search_funds_with_query() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().search_funds(Some("Vanguard")).await;
-        assert!(result.is_ok());
-
-        let funds = result.unwrap();
-        println!("Found {} Vanguard funds", funds.len());
-
-        // Check that results contain Vanguard in name or symbol
-        if !funds.is_empty() {
-            let has_vanguard = funds.iter().any(|fund| {
-                fund.name
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains("vanguard")
-                    || fund
-                        .fund_family
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains("vanguard")
-            });
-            println!("Search results contain Vanguard: {}", has_vanguard);
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund"))
+            .and(query_param("query", "Vanguard"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!([{"symbol": "VTSAX", "name": "Vanguard Total Stock Market"}]),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .search_funds(Some("Vanguard"))
+            .await
+            .unwrap();
+        assert_eq!(result[0].symbol.as_deref(), Some("VTSAX"));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_fund_details() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().get_fund_details("VTSAX").await;
-        assert!(result.is_ok());
-
-        let fund_details = result.unwrap();
-        if let Some(fund) = fund_details.first() {
-            assert_eq!(fund.symbol.as_deref(), Some("VTSAX"));
-            assert!(fund.name.is_some());
-            println!("VTSAX: {}", fund.name.as_deref().unwrap_or("Unknown"));
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund/VTSAX"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!([{"symbol": "VTSAX", "nav": 120.5, "totalAssets": 1000.0}]),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .get_fund_details("VTSAX")
+            .await
+            .unwrap();
+        assert_eq!(result[0].nav, Some(120.5));
+        assert_eq!(result[0].total_assets, Some(1000.0));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_fund_historical() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_historical/VTSAX"))
+            .and(query_param("from", "2024-01-01"))
+            .and(query_param("to", "2024-01-31"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"date": "2024-01-02", "nav": 115.0, "adjNav": 114.5, "changePercent": -0.5}])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
             .mutual_funds()
             .get_fund_historical("VTSAX", Some("2024-01-01"), Some("2024-01-31"))
-            .await;
-        assert!(result.is_ok());
-
-        let history = result.unwrap();
-        if !history.is_empty() {
-            let first_entry = &history[0];
-            assert!(first_entry.date.is_some());
-            assert!(first_entry.nav.is_some());
-            println!("Historical data points: {}", history.len());
-        }
+            .await
+            .unwrap();
+        assert_eq!(result[0].adj_nav, Some(114.5));
+        assert_eq!(result[0].change_percent, Some(-0.5));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_fund_holdings() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().get_fund_holdings("VTSAX").await;
-        assert!(result.is_ok());
-
-        let holdings = result.unwrap();
-        if !holdings.is_empty() {
-            let top_holding = &holdings[0];
-            assert!(top_holding.symbol.is_some() || top_holding.name.is_some());
-            assert!(top_holding.weight_percentage.is_some());
-            println!("Top holdings count: {}", holdings.len());
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_holdings/VTSAX"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!([{"symbol": "AAPL", "weightPercentage": 6.5, "sharesHeld": 1000}]),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .get_fund_holdings("VTSAX")
+            .await
+            .unwrap();
+        assert_eq!(result[0].weight_percentage, Some(6.5));
+        assert_eq!(result[0].shares_held, Some(1000));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_fund_performance() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().get_fund_performance("VTSAX").await;
-        assert!(result.is_ok());
-
-        let performance = result.unwrap();
-        if let Some(perf) = performance.first() {
-            assert!(perf.symbol.is_some());
-            // Should have at least some performance metrics
-            assert!(perf.one_year.is_some() || perf.ytd.is_some());
-            println!("Performance data available");
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_performance/VTSAX"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!([{"symbol": "VTSAX", "oneYear": 15.5, "sharpeRatio": 0.9}]),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .get_fund_performance("VTSAX")
+            .await
+            .unwrap();
+        assert_eq!(result[0].one_year, Some(15.5));
+        assert_eq!(result[0].sharpe_ratio, Some(0.9));
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore] // Requires API key
     async fn test_get_fund_sectors() {
-        let client = FmpClient::new().unwrap();
-        let result = client.mutual_funds().get_fund_sectors("VTSAX").await;
-        assert!(result.is_ok());
-
-        let sectors = result.unwrap();
-        if !sectors.is_empty() {
-            let top_sector = &sectors[0];
-            assert!(top_sector.sector.is_some());
-            assert!(top_sector.weight_percentage.is_some());
-            println!("Sector allocations: {}", sectors.len());
-        }
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_sectors/VTSAX"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!([{"sector": "Technology", "weightPercentage": 30.0}])),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
+            .mutual_funds()
+            .get_fund_sectors("VTSAX")
+            .await
+            .unwrap();
+        assert_eq!(result[0].sector.as_deref(), Some("Technology"));
+        assert_eq!(result[0].weight_percentage, Some(30.0));
     }
 
     #[test]
     fn test_mutual_fund_models_serialization() {
-        use serde_json;
-
         // Test MutualFund model
         let fund = MutualFund {
             symbol: Some("VTSAX".to_string()),
@@ -530,43 +573,62 @@ mod tests {
     }
 
     // Additional edge case tests
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_fund_details_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+    async fn test_get_fund_details_unknown_symbol() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund/INVALID_FUND_XYZ"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
             .mutual_funds()
             .get_fund_details("INVALID_FUND_XYZ")
-            .await;
-        if let Ok(funds) = result {
-            assert!(funds.is_empty())
-        }
+            .await
+            .unwrap();
+        assert!(result.is_empty());
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_fund_historical_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+    async fn test_get_fund_historical_without_dates() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_historical/VTSAX"))
+            .and(query_param("apikey", "test_key"))
+            .and(query_param_is_missing("from"))
+            .and(query_param_is_missing("to"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
             .mutual_funds()
-            .get_fund_historical("VTSAX", Some("2024-01-01"), Some("2024-01-31"))
-            .await;
-        assert!(result.is_ok());
-        let historical = result.unwrap();
-        // Should have at most 31 days of data
-        assert!(historical.len() <= 31);
+            .get_fund_historical("VTSAX", None, None)
+            .await
+            .unwrap();
+        assert!(result.is_empty());
     }
 
+    /// SYNTHETIC body (not a recording).
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_fund_holdings_empty_result() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/mutual_fund_holdings/INVALID_FUND"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = mock_client(&server)
             .mutual_funds()
             .get_fund_holdings("INVALID_FUND")
-            .await;
-        if let Ok(holdings) = result {
-            assert!(holdings.is_empty())
-        }
+            .await
+            .unwrap();
+        assert!(result.is_empty());
     }
 }

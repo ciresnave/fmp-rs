@@ -234,123 +234,133 @@ impl Dcf {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    async fn serve(route: &str, status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_dcf() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_dcf("AAPL").await;
-        assert!(result.is_ok());
-        let dcf = result.unwrap();
-        assert!(!dcf.is_empty());
-        assert_eq!(dcf[0].symbol, "AAPL");
-        assert!(dcf[0].dcf.is_some());
+        let server = serve(
+            "/discounted-cash-flow/AAPL",
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "dcf": 150.0, "stockPrice": 140.0}]),
+        )
+        .await;
+        let rows = client(&server).dcf().get_dcf("AAPL").await.unwrap();
+        assert_eq!(rows[0].dcf, Some(150.0));
+        assert_eq!(rows[0].stock_price, Some(140.0));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_historical_dcf() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_historical_dcf("AAPL").await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
-        assert_eq!(history[0].symbol, "AAPL");
+        let server = serve(
+            "/historical-discounted-cash-flow-statement/AAPL",
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "dcf": 150.0}, {"symbol": "AAPL", "date": "2023-01-02", "dcf": 120.0}]),
+        )
+        .await;
+        let rows = client(&server)
+            .dcf()
+            .get_historical_dcf("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].dcf, Some(120.0));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_advanced_dcf() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_advanced_dcf("AAPL").await;
-        assert!(result.is_ok());
-        let dcf = result.unwrap();
-        assert!(!dcf.is_empty());
-        assert!(dcf[0].wacc.is_some());
-        assert!(dcf[0].revenue_growth.is_some());
+        let server = serve(
+            "/advanced_discounted_cash_flow/AAPL",
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "wacc": 0.09, "revenueGrowth": 0.05}]),
+        )
+        .await;
+        let rows = client(&server)
+            .dcf()
+            .get_advanced_dcf("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(rows[0].wacc, Some(0.09));
+        assert_eq!(rows[0].revenue_growth, Some(0.05));
+        assert!(rows[0].free_cash_flows.is_empty());
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_levered_dcf() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_levered_dcf("AAPL").await;
-        assert!(result.is_ok());
-        let dcf = result.unwrap();
-        assert!(!dcf.is_empty());
-        assert!(dcf[0].levered_dcf.is_some());
-        assert!(dcf[0].enterprise_value.is_some());
+        let server = serve(
+            "/levered_discounted_cash_flow/AAPL",
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "leveredDcf": 130.0, "enterpriseValue": 1000.0}]),
+        )
+        .await;
+        let rows = client(&server).dcf().get_levered_dcf("AAPL").await.unwrap();
+        assert_eq!(rows[0].levered_dcf, Some(130.0));
+        assert_eq!(rows[0].enterprise_value, Some(1000.0));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_enterprise_value() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_enterprise_value("AAPL").await;
-        assert!(result.is_ok());
-        let ev = result.unwrap();
-        assert!(!ev.is_empty());
-        assert!(ev[0].enterprise_value.is_some());
-        assert!(ev[0].market_capitalization.is_some());
+        let server = serve(
+            "/enterprise-values/AAPL",
+            200,
+            json!([{"symbol": "AAPL", "date": "2024-01-02", "marketCapitalization": 900.0, "addTotalDebt": 200.0,
+                    "minusCashAndCashEquivalents": 100.0}]),
+        )
+        .await;
+        let rows = client(&server)
+            .dcf()
+            .get_enterprise_value("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(rows[0].market_capitalization, Some(900.0));
+        assert_eq!(rows[0].add_total_debt, Some(200.0));
+        assert_eq!(rows[0].minus_cash_and_cash_equivalents, Some(100.0));
     }
 
-    // Edge case tests
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_dcf_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_dcf("INVALID_XYZ123").await;
-        // Should succeed but return empty for invalid symbol
-        assert!(result.is_ok());
-        if let Ok(dcf) = result {
-            assert!(dcf.is_empty());
-        }
+        let server = serve("/discounted-cash-flow/INVALID_XYZ123", 200, json!([])).await;
+        let rows = client(&server)
+            .dcf()
+            .get_dcf("INVALID_XYZ123")
+            .await
+            .unwrap();
+        assert!(rows.is_empty());
     }
 
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_dcf_multiple_records() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_historical_dcf("MSFT").await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        // Should have multiple historical records
-        assert!(history.len() > 1);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_enterprise_value_calculations() {
-        let client = FmpClient::new().unwrap();
-        let result = client.dcf().get_enterprise_value("GOOGL").await;
-        assert!(result.is_ok());
-        let ev = result.unwrap();
-        assert!(!ev.is_empty());
-        // Verify enterprise value components are present
-        let first = &ev[0];
-        assert!(first.market_capitalization.is_some());
-        assert!(first.add_total_debt.is_some());
-        assert!(first.minus_cash_and_cash_equivalents.is_some());
-    }
-
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.dcf().get_dcf("AAPL").await;
+        let server = serve(
+            "/discounted-cash-flow/AAPL",
+            401,
+            json!({"Error Message": "Invalid API KEY."}),
+        )
+        .await;
+        let result = client(&server).dcf().get_dcf("AAPL").await;
         assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn test_empty_symbol() {
-        let client = FmpClient::builder().api_key("test_key").build().unwrap();
-        let result = client.dcf().get_dcf("").await;
-        // Should fail or return empty
-        assert!(result.is_err() || result.unwrap().is_empty());
     }
 }

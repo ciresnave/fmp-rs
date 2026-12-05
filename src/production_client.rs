@@ -145,32 +145,31 @@ impl ProductionFmpClient {
             }
         }
 
-        // Build request
+        // Build request: parameters and the API key both go in the URL query
         let url = self.build_url(endpoint);
         let mut request_builder = self.executor.client().get(&url);
-
-        // Add API key and query parameters
         if let Some(params) = query_params {
-            request_builder = request_builder
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .body(params.to_string());
-        } else {
-            request_builder = request_builder.query(&[("apikey", self.config.api_key.expose())]);
+            let pairs: Vec<_> = url::form_urlencoded::parse(params.as_bytes()).collect();
+            request_builder = request_builder.query(&pairs);
         }
+        request_builder = request_builder.query(&[("apikey", self.config.api_key.expose())]);
 
         // Execute with production features
-        let json_response: String = self.executor.execute_request(request_builder).await?;
+        let value: serde_json::Value = self.executor.execute_request(request_builder).await?;
+        let json_response = value.to_string();
+
+        // Parse before caching, so a body that does not fit `T` is never cached
+        let data = serde_json::from_str::<T>(&json_response)?;
 
         // Cache the response if appropriate
         if let Some(cache) = &self.cache {
             if SmartCacheStrategy::should_cache_endpoint(endpoint) {
                 let ttl = SmartCacheStrategy::get_ttl_for_endpoint(endpoint);
-                cache.set(cache_key, json_response.clone(), Some(ttl)).await;
+                cache.set(cache_key, json_response, Some(ttl)).await;
             }
         }
 
-        // Parse and return
-        serde_json::from_str(&json_response).map_err(Error::from)
+        Ok(data)
     }
 
     /// Execute API request with query parameters
@@ -179,8 +178,16 @@ impl ProductionFmpClient {
         T: DeserializeOwned,
         Q: Serialize,
     {
-        let query_string = serde_json::to_string(query)
-            .map_err(|e| Error::Custom(format!("Failed to serialize query: {}", e)))?;
+        // Encode the added parameters the way they will be sent. A query already
+        // in `endpoint` is left out here: `get_cached` sends it with the URL.
+        let path = endpoint.split('?').next().unwrap_or(endpoint);
+        let request = self
+            .executor
+            .client()
+            .get(self.build_url(path))
+            .query(query)
+            .build()?;
+        let query_string = request.url().query().unwrap_or("").to_string();
 
         self.get_cached(endpoint, Some(&query_string)).await
     }
@@ -241,9 +248,16 @@ impl ProductionFmpClient {
 
     /// Get health status
     pub async fn health_check(&self) -> Result<bool> {
-        // Make a simple request to check API connectivity
+        // Not through the cache: a cached answer says nothing about the API now
+        let request = self
+            .executor
+            .client()
+            .get(self.build_url("search"))
+            .query(&[("query", "AAPL"), ("limit", "1")])
+            .query(&[("apikey", self.config.api_key.expose())]);
         match self
-            .get_cached::<serde_json::Value>("/search", Some("query=AAPL&limit=1"))
+            .executor
+            .execute_request::<serde_json::Value>(request)
             .await
         {
             Ok(_) => Ok(true),
@@ -253,8 +267,7 @@ impl ProductionFmpClient {
 
     /// Get a quote for a single symbol
     pub async fn get_quote(&self, symbol: &str) -> Result<Vec<crate::models::quote::StockQuote>> {
-        let endpoint = format!("quote/{}", symbol);
-        self.get_cached(&endpoint, None).await
+        self.get_with_query("quote", &[("symbol", symbol)]).await
     }
 
     /// Get quotes for multiple symbols using bulk processing
@@ -262,27 +275,22 @@ impl ProductionFmpClient {
         &self,
         symbols: &[&str],
     ) -> Result<Vec<crate::models::quote::StockQuote>> {
-        let mut all_quotes = Vec::new();
+        let mut chunks = ChunkProcessor::new(self.config.bulk_processing.clone());
+        chunks.add_items(symbols.iter().map(|s| s.to_string()).collect())?;
 
-        // Convert symbols to owned strings for processing
-        let symbols_vec: Vec<String> = symbols.iter().map(|s| s.to_string()).collect();
-
-        let quotes = self
-            .process_bulk_data(symbols_vec, |_chunk| {
-                Box::pin(async move {
-                    let chunk_quotes = Vec::new();
-                    // Note: This is a simplified version - in reality we'd need access to self
-                    // For now, return empty result to make compilation work
-                    Ok(chunk_quotes)
-                })
+        // One `batch-quote` request per chunk
+        let batches = chunks
+            .process_chunks(|chunk: Vec<String>| async move {
+                let symbols = chunk.join(",");
+                self.get_with_query::<Vec<crate::models::quote::StockQuote>, _>(
+                    "batch-quote",
+                    &[("symbols", symbols.as_str())],
+                )
+                .await
             })
             .await?;
 
-        for mut quote_batch in quotes {
-            all_quotes.append(&mut quote_batch);
-        }
-
-        Ok(all_quotes)
+        Ok(batches.into_iter().flatten().collect())
     }
 
     /// Check API health (alias for health_check)
@@ -395,7 +403,7 @@ impl<'a> ProductionQuote<'a> {
 
     pub async fn get_quote(&self, symbol: &str) -> Result<serde_json::Value> {
         self.client
-            .get_cached(&format!("/quote/{}", symbol), None)
+            .get_with_query("quote", &[("symbol", symbol)])
             .await
     }
 }

@@ -90,6 +90,13 @@ where
         Fut: std::future::Future<Output = Result<R>>,
         R: Send,
     {
+        // A chunk of nothing never drains the buffer
+        if self.config.chunk_size == 0 && !self.buffer.is_empty() {
+            return Err(crate::error::Error::InvalidParameter(
+                "chunk_size must be greater than 0".to_string(),
+            ));
+        }
+
         let mut results = Vec::new();
 
         while !self.buffer.is_empty() {

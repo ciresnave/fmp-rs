@@ -199,114 +199,157 @@ impl Commodities {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    async fn serve(route: &str, status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn candle(date: &str) -> Value {
+        json!({"date": date, "open": 2000.0, "high": 2010.0, "low": 1990.0,
+               "close": 2005.5, "volume": 1000.0})
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_commodity_list() {
-        let client = FmpClient::new().unwrap();
-        let result = client.commodities().get_commodity_list().await;
-        assert!(result.is_ok());
-        let commodities = result.unwrap();
-        assert!(!commodities.is_empty());
+        let server = serve(
+            "/symbol/available-commodities",
+            200,
+            json!([{"symbol": "GCUSD", "name": "Gold"}]),
+        )
+        .await;
+        let list = client(&server)
+            .commodities()
+            .get_commodity_list()
+            .await
+            .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].symbol, "GCUSD");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_commodity_quote() {
-        let client = FmpClient::new().unwrap();
-        let result = client.commodities().get_commodity_quote("GCUSD").await;
-        assert!(result.is_ok());
-        let quotes = result.unwrap();
-        assert!(!quotes.is_empty());
-        assert!(quotes[0].price.is_some());
+        for symbol in ["GCUSD", "CLUSD", "SIUSD"] {
+            let server = serve(
+                &format!("/quote/{symbol}"),
+                200,
+                json!([{"symbol": symbol, "price": 2005.5, "changesPercentage": 0.5}]),
+            )
+            .await;
+            let quotes = client(&server)
+                .commodities()
+                .get_commodity_quote(symbol)
+                .await
+                .unwrap();
+            assert_eq!(quotes[0].symbol, symbol);
+            assert_eq!(quotes[0].price, Some(2005.5));
+            assert_eq!(quotes[0].changes_percentage, Some(0.5));
+        }
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_commodity_historical() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/GCUSD"))
+            .and(query_param_is_missing("from"))
+            .and(query_param_is_missing("to"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"historical": [candle("2024-01-02")]})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
             .commodities()
             .get_commodity_historical("GCUSD", None, None)
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(history[0].date, "2024-01-02");
+        assert_eq!(history[0].close, 2005.5);
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_commodity_intraday() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .commodities()
-            .get_commodity_intraday("GCUSD", "5min")
-            .await;
-        assert!(result.is_ok());
-        let intraday = result.unwrap();
-        assert!(!intraday.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_commodity_historical_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/historical-price-full/GCUSD"))
+            .and(query_param("from", "2024-01-01"))
+            .and(query_param("to", "2024-01-31"))
+            .and(query_param("apikey", "test_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"historical": []})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let history = client(&server)
             .commodities()
             .get_commodity_historical("GCUSD", Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert!(history.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_commodity_intraday() {
+        for interval in ["1min", "5min", "15min", "1hour"] {
+            let server = serve(
+                &format!("/historical-chart/{interval}/GCUSD"),
+                200,
+                json!([candle("2024-01-02 10:00:00")]),
+            )
             .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_commodities() {
-        let client = FmpClient::new().unwrap();
-        // Gold, Crude Oil, Silver
-        for symbol in &["GCUSD", "CLUSD", "SIUSD"] {
-            let result = client.commodities().get_commodity_quote(symbol).await;
-            assert!(result.is_ok());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_intervals() {
-        let client = FmpClient::new().unwrap();
-        for interval in &["1min", "5min", "15min", "1hour"] {
-            let result = client
+            let ticks = client(&server)
                 .commodities()
                 .get_commodity_intraday("GCUSD", interval)
-                .await;
-            assert!(result.is_ok());
+                .await
+                .unwrap();
+            assert_eq!(ticks[0].close, 2005.5);
         }
     }
 
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.commodities().get_commodity_list().await;
+        let server = serve(
+            "/symbol/available-commodities",
+            401,
+            json!({"Error Message": "Invalid API KEY."}),
+        )
+        .await;
+        let result = client(&server).commodities().get_commodity_list().await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve("/quote/INVALIDCOMMODITY123", 200, json!([])).await;
+        let quotes = client(&server)
             .commodities()
             .get_commodity_quote("INVALIDCOMMODITY123")
-            .await;
-        // Should return empty or error
-        if let Ok(data) = result {
-            assert!(data.is_empty())
-        }
+            .await
+            .unwrap();
+        assert!(quotes.is_empty());
     }
 }
