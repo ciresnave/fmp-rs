@@ -33,6 +33,9 @@ rows. Ideas 1, 2, 4, 5 are still thinly searched (see "Coverage gaps"); idea 5 g
 | 3 | `"minimum interval" between successive requests client throttle api rate limit` (second run) | 18; Amazon streaming-data family; Kaseya US20250094286A1 (same family as row 3, not read); none read beyond title |
 | 5 | `"bypass" OR "skip" cache "bulk" OR "streaming" request "uniform resource locator" OR "endpoint" client api response not cached` (third run) | 46695; Citrix/Plamondon proxy-cache families (freshness, prefetch, revalidation); none read beyond title; none about a client library skipping its cache by path |
 | 5 | `"cache" "bulk" "streaming" "not cached" "path" "client" "api"` (fifth run, 2026-10-26) | 16; Cisco information-centric networking, Akamai transcoding (US10595059B2), HBO image service, Twilio media, Yottaa, Intel prefetch; none read beyond title; none about a client library skipping its cache by path |
+| 1 | `"time to live" cache "api client" endpoint path different expiration` (re-query, 2026-12-04) | 10 (7 returned); Akamai, Umbra, Bank of America; US11455198B1 claims read (row 17), the rest judged by title/snippet |
+| 2 | `"in-memory cache" "time to live" "maximum size" "hit rate" key expired evict` (re-query, 2026-12-04) | 1; US20120054440A1 claims read (row 18) |
+| 4 | `"fixed-size chunks" records "memory limit" process each chunk sequentially dataset` (re-query, 2026-12-04) | 0 |
 
 ## Hits
 | # | patent | title | assignee | status (Google Patents, not the official record) | claims read | overlap | our difference | verdict |
@@ -53,13 +56,15 @@ rows. Ideas 1, 2, 4, 5 are still thinly searched (see "Coverage gaps"); idea 5 g
 | 14 | US20250094286A1 | Fleetwide adaptive rate limiting gatekeeper (continuation of row 3) | Kaseya | Pending (application); est. exp. 2042-12-16 | independent 1, 8, 14 | retry-after; throttled-response handling (idea 3) | claims 1 and 14 need API-call-permission data structures naming an API and scopes, per-scope retry-after, wait = max across scopes, and blocking clients; claim 8 needs accessor usage profiles (time period, constraint, accessor type) in a multi-tenant infrastructure; ours has none of these and ignores `Retry-After` | clear on the current text; pending: re-check at grant |
 | 15 | US10339465B2 | Optimized decision tree based models | Amazon | Active; est. exp. 2036-04-15 | independent 1, 6, 16 | memory-footprint goal (idea 4) | every independent requires streaming decision-tree nodes to storage in depth-first order, a predictive-utility metric per node, and pruning nodes in a training phase; ours has no trees or training | clear |
 | 16 | US9672474B2 | Concurrent binning of machine learning data | Amazon | Active; est. exp. 2035-07-29 | independent 1, 6, 16 | none beyond family | every independent requires concurrent quantile binning of one variable at two different bin counts and a parameter vector of binned-feature weights; ours does neither | clear |
+| 17 | US11455198B1 | Dynamically orchestrating API calls using quantum computing | Bank of America | Active | independent 1, 15, 20 | picks a TTL per API-call category (idea 1) | every independent requires four machine-learning models trained by quantum computing engines (acceptability, combination, cache-or-endpoint routing, TTL); ours is a fixed substring match | clear |
+| 18 | US20120054440A1 | Hierarchy of cache layers of different types for intext advertising | Vibrant Media | Abandoned (application) | independent 1, 11 | size- and time-bounded cache (idea 2) | claims require a hierarchy of plural cache layers; ours is a single map | clear (abandoned in any case) |
 
 ## Coverage gaps (the reason this is PARTIAL)
-- Ideas 1, 2, 4: each now has 3-4 queries, but most top hits were judged by title/snippet only (CDN, Splunk, Level 3, Seven Networks families); only the closest were read.
+- Ideas 1, 2, 4: re-queried 2026-12-04 with narrower terms; earlier broad queries' top hits (CDN, Splunk, Level 3, Seven Networks families) remain judged by title/snippet only.
 - Idea 5 (skip cache for bulk/streaming paths): two queries; top hits (Citrix proxy caches) judged by title only.
 - Idea 3: the `token bucket` query returned 0 results.
 - US only; no EP / WIPO search.
-- Next: re-query ideas 1, 2, 4 (title-only hits, numbers not recorded), then drop the PARTIAL label only if the PM accepts the remaining gaps.
+- Next: drop the PARTIAL label only if the PM accepts the remaining gaps.
 
 ## Needs review (to the PM)
 No overlap found on any independent claim read. Row 5 (Oracle, pending) is the one to watch. Nothing is `needs-review` today,
