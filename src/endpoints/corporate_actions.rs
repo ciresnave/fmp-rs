@@ -383,147 +383,164 @@ impl CorporateActions {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_earnings_calendar() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/earning_calendar",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
             .corporate_actions()
-            .get_earnings_calendar(None, None)
-            .await;
-        assert!(result.is_ok());
-        let calendar = result.unwrap();
-        assert!(!calendar.is_empty());
+            .get_earnings_calendar(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_earnings() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_historical_earnings("AAPL", Some(8))
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(!history.is_empty());
-        assert!(history.len() <= 8);
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_ipo_calendar() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/ipo_calendar",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_ipo_calendar(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_stock_split_calendar() {
+        let server = serve(
+            "/stock_split_calendar",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_stock_split_calendar(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_dividend_calendar() {
+        let server = serve(
+            "/stock_dividend_calendar",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_dividend_calendar(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_earnings_confirmations() {
+        let server = serve(
+            "/earnings-confirmed",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_earnings_confirmations(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_get_economic_calendar() {
+        let server = serve(
+            "/economic_calendar",
+            &[("from", "2024-01-01"), ("to", "2024-01-31")],
+            200,
+            json!([{"event": "CPI"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_economic_calendar(Some("2024-01-01"), Some("2024-01-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].event.as_deref(), Some("CPI"));
+    }
+
+    #[tokio::test]
+    async fn test_get_historical_earnings() {
+        let server = serve(
+            "/historical/earning_calendar/AAPL",
+            &[("limit", "4")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .corporate_actions()
+            .get_historical_earnings("AAPL", Some(4))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/ipo_calendar", &[], 401, body).await;
+        let result = client(&server)
             .corporate_actions()
             .get_ipo_calendar(None, None)
             .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_stock_split_calendar() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_stock_split_calendar(None, None)
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_dividend_calendar() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_dividend_calendar(None, None)
-            .await;
-        assert!(result.is_ok());
-        let dividends = result.unwrap();
-        assert!(!dividends.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_economic_calendar() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_economic_calendar(None, None)
-            .await;
-        assert!(result.is_ok());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_earnings_calendar_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_earnings_calendar(Some("2024-01-01"), Some("2024-01-31"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_historical_earnings_no_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_historical_earnings("AAPL", None)
-            .await;
-        assert!(result.is_ok());
-        let history = result.unwrap();
-        assert!(history.len() > 8);
-    }
-
-    // Error handling tests
-    #[tokio::test]
-    async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client
-            .corporate_actions()
-            .get_earnings_calendar(None, None)
-            .await;
         assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_invalid_symbol_historical_earnings() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .corporate_actions()
-            .get_historical_earnings("INVALID_XYZ123", Some(10))
-            .await;
-        assert!(result.is_ok());
-        if let Ok(history) = result {
-            assert!(history.is_empty());
-        }
-    }
-
-    // Additional edge case tests
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_date_validation() {
-        let client = FmpClient::new().unwrap();
-        // Test with invalid date format
-        let result = client
-            .corporate_actions()
-            .get_earnings_calendar(Some("invalid-date"), Some("2024-12-31"))
-            .await;
-        // Should handle gracefully - either error or empty result
-        if result.is_ok() {}
     }
 }

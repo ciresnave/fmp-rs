@@ -432,347 +432,302 @@ impl Bulk {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    fn create_test_client() -> FmpClient {
-        FmpClient::builder().api_key("test_key").build().unwrap()
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
     }
 
-    fn get_test_bulk() -> Bulk {
-        Bulk::new(create_test_client())
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_stock_prices() {
+        let server = serve(
+            "/v3/quotes/nyse",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_stock_prices()
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_prices_sample() {
+        let server = serve(
+            "/v3/quotes/nyse",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_prices_sample(1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_financial_statements() {
+        let server = serve(
+            "/v4/financial-statements-list",
+            &[("period", "annual"), ("year", "2023")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_financial_statements("annual", Some(2023))
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_financials_sample() {
+        let server = serve(
+            "/v4/financial-statements-list",
+            &[("period", "annual")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_financials_sample("annual", None, 1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_etf_holdings() {
+        let server = serve(
+            "/v4/etf-holdings",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_etf_holdings()
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_etf_holdings_sample() {
+        let server = serve(
+            "/v4/etf-holdings",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_etf_holdings_sample(1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_insider_trades() {
+        let server = serve(
+            "/v4/insider-trading-list",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_insider_trades()
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_insider_trades_sample() {
+        let server = serve(
+            "/v4/insider-trading-list",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_insider_trades_sample(1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_institutional_holdings() {
+        let server = serve(
+            "/v4/institutional-holdings-list",
+            &[("date", "2024-03-31")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_institutional_holdings(Some("2024-03-31"))
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_institutional_holdings_sample() {
+        let server = serve(
+            "/v4/institutional-holdings-list",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_institutional_holdings_sample(None, 1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_earnings_estimates() {
+        let server = serve(
+            "/v4/earnings-estimates",
+            &[("period", "quarter")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_earnings_estimates("quarter")
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_earnings_estimates_sample() {
+        let server = serve(
+            "/v4/earnings-estimates",
+            &[("period", "quarter")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_bulk_earnings_estimates_sample("quarter", 1)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_bulk_data_info() {
+        let server = serve(
+            "/v4/bulk-data-info",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server).bulk().get_bulk_data_info().await.unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_historical_prices_metadata() {
+        let server = serve(
+            "/v4/bulk-historical-metadata",
+            &[("exchange", "NYSE")],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_historical_prices_metadata(Some("NYSE"))
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_get_historical_prices_metadata_no_exchange() {
+        let server = serve(
+            "/v4/bulk-historical-metadata",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}, {"symbol": "MSFT"}]),
+        )
+        .await;
+        let got = client(&server)
+            .bulk()
+            .get_historical_prices_metadata(None)
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/v4/bulk-data-info", &[], 401, body).await;
+        let result = client(&server).bulk().get_bulk_data_info().await;
+        assert!(result.is_err());
     }
 
     #[test]
     fn test_new() {
-        let client = create_test_client();
-        let _bulk = Bulk::new(client);
+        let client = FmpClient::builder().api_key("test_key").build().unwrap();
+        let _ = Bulk::new(client);
     }
 
-    // Lightweight tests - only testing samples, not full datasets
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_prices_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_prices_sample(5).await;
-        assert!(result.is_ok());
-
-        let prices = result.unwrap();
-        assert!(prices.len() <= 5);
-        if !prices.is_empty() {
-            let price = &prices[0];
-            assert!(price.symbol.is_some() || price.price.is_some());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_financials_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk
-            .get_bulk_financials_sample("annual", Some(2023), 3)
-            .await;
-        assert!(result.is_ok());
-
-        let statements = result.unwrap();
-        assert!(statements.len() <= 3);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_etf_holdings_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_etf_holdings_sample(5).await;
-        assert!(result.is_ok());
-
-        let holdings = result.unwrap();
-        assert!(holdings.len() <= 5);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_insider_trades_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_insider_trades_sample(3).await;
-        assert!(result.is_ok());
-
-        let trades = result.unwrap();
-        assert!(trades.len() <= 3);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_institutional_holdings_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_institutional_holdings_sample(None, 3).await;
-        assert!(result.is_ok());
-
-        let holdings = result.unwrap();
-        assert!(holdings.len() <= 3);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_earnings_estimates_sample() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_earnings_estimates_sample("quarter", 3).await;
-        assert!(result.is_ok());
-
-        let estimates = result.unwrap();
-        assert!(estimates.len() <= 3);
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_data_info() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_data_info().await;
-        assert!(result.is_ok());
-
-        let info = result.unwrap();
-        // Info endpoint should be lightweight
-        for dataset in &info {
-            if let Some(name) = &dataset.dataset {
-                println!("Available dataset: {}", name);
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_historical_prices_metadata() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_historical_prices_metadata(Some("NYSE")).await;
-        assert!(result.is_ok());
-
-        let meta = result.unwrap();
-        // Metadata should be lightweight
-        for info in &meta {
-            if let Some(count) = info.symbols_count {
-                assert!(count > 0);
-            }
-        }
-    }
-
-    // Missing endpoint tests - these test endpoints not previously covered
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_stock_prices() {
-        let bulk = get_test_bulk();
-        // Only test if user explicitly wants full bulk download
-        let result = bulk.get_bulk_stock_prices().await;
-        // This should work but will be very large, so we just test the call succeeds
-        match result {
-            Ok(prices) => {
-                println!("Successfully retrieved {} stock prices", prices.len());
-                // Validate structure if any data returned
-                if !prices.is_empty() {
-                    assert!(prices[0].symbol.is_some() || prices[0].price.is_some());
-                }
-            }
-            Err(e) => {
-                // May fail due to size limits or API restrictions
-                println!("Bulk download failed (expected for large datasets): {}", e);
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_financial_statements() {
-        let bulk = get_test_bulk();
-        let result = bulk
-            .get_bulk_financial_statements("annual", Some(2023))
-            .await;
-        match result {
-            Ok(statements) => {
-                println!(
-                    "Successfully retrieved {} financial statements",
-                    statements.len()
-                );
-                if !statements.is_empty() {
-                    assert!(statements[0].symbol.is_some());
-                }
-            }
-            Err(e) => {
-                println!("Bulk financial download failed (expected): {}", e);
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_etf_holdings() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_etf_holdings().await;
-        match result {
-            Ok(holdings) => {
-                println!("Successfully retrieved {} ETF holdings", holdings.len());
-                if !holdings.is_empty() {
-                    assert!(holdings[0].etf_symbol.is_some() || holdings[0].asset_symbol.is_some());
-                }
-            }
-            Err(e) => {
-                println!("Bulk ETF holdings download failed (expected): {}", e);
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_insider_trades() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_insider_trades().await;
-        match result {
-            Ok(trades) => {
-                println!("Successfully retrieved {} insider trades", trades.len());
-                if !trades.is_empty() {
-                    assert!(trades[0].symbol.is_some());
-                }
-            }
-            Err(e) => {
-                println!("Bulk insider trades download failed (expected): {}", e);
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_institutional_holdings() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_institutional_holdings(None).await;
-        match result {
-            Ok(holdings) => {
-                println!(
-                    "Successfully retrieved {} institutional holdings",
-                    holdings.len()
-                );
-                if !holdings.is_empty() {
-                    assert!(holdings[0].ticker_symbol.is_some());
-                }
-            }
-            Err(e) => {
-                println!(
-                    "Bulk institutional holdings download failed (expected): {}",
-                    e
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key - WARNING: This downloads large datasets
-    async fn test_get_bulk_earnings_estimates() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_earnings_estimates("quarter").await;
-        match result {
-            Ok(estimates) => {
-                println!(
-                    "Successfully retrieved {} earnings estimates",
-                    estimates.len()
-                );
-                if !estimates.is_empty() {
-                    assert!(estimates[0].symbol.is_some());
-                }
-            }
-            Err(e) => {
-                println!("Bulk earnings estimates download failed (expected): {}", e);
-            }
-        }
-    }
-
-    // Edge case tests for sample functions
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_prices_sample_edge_cases() {
-        let bulk = get_test_bulk();
-
-        // Test with zero limit
-        let result = bulk.get_bulk_prices_sample(0).await;
-        if let Ok(prices) = result {
-            assert!(prices.is_empty())
-        }
-
-        // Test with very large limit
-        let result = bulk.get_bulk_prices_sample(1000000).await;
-        if let Ok(prices) = result {
-            // Should be capped by API or return reasonable amount
-            assert!(prices.len() <= 1000000);
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_bulk_financials_sample_edge_cases() {
-        let bulk = get_test_bulk();
-
-        // Test invalid period
-        let result = bulk
-            .get_bulk_financials_sample("invalid_period", Some(2023), 3)
-            .await;
-        if let Ok(statements) = result {
-            assert!(statements.is_empty())
-        }
-
-        // Test future year
-        let result = bulk
-            .get_bulk_financials_sample("annual", Some(2030), 3)
-            .await;
-        if let Ok(statements) = result {
-            assert!(statements.is_empty())
-        }
-
-        // Test very old year
-        let result = bulk
-            .get_bulk_financials_sample("annual", Some(1900), 3)
-            .await;
-        if let Ok(statements) = result {
-            assert!(statements.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_get_historical_prices_metadata_edge_cases() {
-        let bulk = get_test_bulk();
-
-        // Test invalid exchange
-        let result = bulk
-            .get_historical_prices_metadata(Some("INVALID_EXCHANGE"))
-            .await;
-        if let Ok(meta) = result {
-            assert!(meta.is_empty())
-        }
-
-        // Test without exchange filter
-        let result = bulk.get_historical_prices_metadata(None).await;
-        assert!(result.is_ok()); // Should work without filter
-    }
-
-    #[tokio::test]
-    #[ignore] // Requires API key
-    async fn test_bulk_sample_data_validation() {
-        let bulk = get_test_bulk();
-        let result = bulk.get_bulk_prices_sample(3).await;
-        assert!(result.is_ok());
-
-        let prices = result.unwrap();
-        for price in &prices {
-            // Validate data structure
-            if let Some(ref symbol) = price.symbol {
-                assert!(!symbol.is_empty());
-                assert!(symbol.len() <= 10); // Reasonable symbol length
-            }
-            if let Some(price_val) = price.price {
-                assert!(price_val > 0.0); // Price should be positive
-            }
-            if let Some(volume) = price.volume {
-                assert!(volume >= 0); // Volume should be non-negative
-            }
-        }
-    }
-
-    // Model serialization tests
     #[test]
     fn test_bulk_stock_price_serialization() {
         let price = BulkStockPrice {
@@ -821,17 +776,4 @@ mod tests {
         assert_eq!(deserialized.dataset, info.dataset);
         assert_eq!(deserialized.file_size, info.file_size);
     }
-
-    // Additional edge case tests for missing endpoints
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_historical_prices_metadata_no_exchange() {
-        let client = FmpClient::new().unwrap();
-        let result = client.bulk().get_historical_prices_metadata(None).await;
-        assert!(result.is_ok());
-        // Should return metadata for all exchanges
-    }
-
-    // Error handling and edge cases
 }

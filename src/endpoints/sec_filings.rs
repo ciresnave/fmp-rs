@@ -364,178 +364,226 @@ impl SecFilings {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sec_filings() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_sec_filings("AAPL", Some(10)).await;
-        assert!(result.is_ok());
-        let filings = result.unwrap();
-        assert!(!filings.is_empty());
-        assert!(filings.len() <= 10);
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
     }
 
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sec_rss_feed() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_sec_rss_feed(Some(20)).await;
-        assert!(result.is_ok());
-        let rss = result.unwrap();
-        assert!(!rss.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_search_cik() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().search_cik("Apple").await;
-        assert!(result.is_ok());
-        let results = result.unwrap();
-        assert!(!results.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_form_4() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_form_4("AAPL", Some(10)).await;
-        assert!(result.is_ok());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sec_filings_no_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_sec_filings("AAPL", None).await;
-        assert!(result.is_ok());
-        let filings = result.unwrap();
-        assert!(!filings.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_search_cik_partial_match() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().search_cik("Tech").await;
-        assert!(result.is_ok());
-        // Should return multiple companies with "Tech" in name
-    }
-
-    // Error handling tests
-    #[tokio::test]
-    async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
             .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_get_sec_filings() {
+        let server = serve(
+            "/sec_filings/AAPL",
+            &[("limit", "5")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .get_sec_filings("AAPL", Some(5))
+            .await
             .unwrap();
-        let result = client.sec_filings().get_sec_filings("AAPL", Some(10)).await;
-        assert!(result.is_err());
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+    async fn test_get_sec_filings_no_limit() {
+        let server = serve("/sec_filings/AAPL", &[], 200, json!([{"symbol": "AAPL"}])).await;
+        let got = client(&server)
             .sec_filings()
-            .get_sec_filings("INVALID_XYZ123", Some(10))
-            .await;
-        assert!(result.is_ok());
-        if let Ok(filings) = result {
-            assert!(filings.is_empty());
-        }
+            .get_sec_filings("AAPL", None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
-    // Missing endpoint tests
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
+    async fn test_get_sec_rss_feed() {
+        let server = serve(
+            "/rss_feed",
+            &[("limit", "5")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .get_sec_rss_feed(Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol.as_deref(), Some("AAPL"));
+    }
+
+    #[tokio::test]
     async fn test_get_form_13f() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_form_13f("0000320193", None).await; // Apple's CIK
-        assert!(result.is_ok());
+        let server = serve(
+            "/form-thirteen/0001067983",
+            &[],
+            200,
+            json!([{"cusip": "037833100"}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .get_form_13f("0001067983", None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].cusip.as_deref(), Some("037833100"));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_form_13f_with_date() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/form-thirteen/0001067983",
+            &[("date", "2024-03-31")],
+            200,
+            json!([{"cusip": "037833100"}]),
+        )
+        .await;
+        let got = client(&server)
             .sec_filings()
-            .get_form_13f("0000320193", Some("2023-12-31"))
-            .await;
-        assert!(result.is_ok());
+            .get_form_13f("0001067983", Some("2024-03-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].cusip.as_deref(), Some("037833100"));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_cusip_mapper() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_cusip_mapper("037833100").await; // Apple CUSIP
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_cusip_mapper_invalid() {
-        let client = FmpClient::new().unwrap();
-        let result = client.sec_filings().get_cusip_mapper("INVALID123").await;
-        if let Ok(results) = result {
-            assert!(results.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_company_name_by_invalid_cik() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/cusip/037833100",
+            &[],
+            200,
+            json!([{"cik": "320193", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
             .sec_filings()
-            .get_company_name_by_cik("9999999999")
-            .await;
-        if let Ok(names) = result {
-            assert!(names.is_empty())
-        }
+            .get_cusip_mapper("037833100")
+            .await
+            .unwrap();
+        assert_eq!(got[0].cik, "320193");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
+    async fn test_search_cik() {
+        let server = serve(
+            "/cik-search",
+            &[("name", "Apple Inc")],
+            200,
+            json!([{"cik": "320193", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .search_cik("Apple Inc")
+            .await
+            .unwrap();
+        assert_eq!(got[0].cik, "320193");
+    }
+
+    #[tokio::test]
+    async fn test_get_company_name_by_cik() {
+        let server = serve(
+            "/cik/320193",
+            &[],
+            200,
+            json!([{"cik": "320193", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .get_company_name_by_cik("320193")
+            .await
+            .unwrap();
+        assert_eq!(got[0].cik, "320193");
+    }
+
+    #[tokio::test]
+    async fn test_get_form_4() {
+        let server = serve(
+            "/form-four/AAPL",
+            &[("limit", "5")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
+            .sec_filings()
+            .get_form_4("AAPL", Some(5))
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
+    }
+
+    #[tokio::test]
     async fn test_get_insider_ownership() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/insider-ownership/AAPL",
+            &[("limit", "5")],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
             .sec_filings()
             .get_insider_ownership("AAPL", Some(5))
-            .await;
-        assert!(result.is_ok());
-        let ownership = result.unwrap();
-        assert!(ownership.len() <= 5);
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_insider_ownership_no_limit() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/insider-ownership/AAPL",
+            &[],
+            200,
+            json!([{"symbol": "AAPL"}]),
+        )
+        .await;
+        let got = client(&server)
             .sec_filings()
             .get_insider_ownership("AAPL", None)
-            .await;
-        assert!(result.is_ok());
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_insider_ownership_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+    async fn test_invalid_api_key() {
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/sec_filings/AAPL", &[], 401, body).await;
+        let result = client(&server)
             .sec_filings()
-            .get_insider_ownership("INVALID_SYMBOL_12345", Some(1))
+            .get_sec_filings("AAPL", None)
             .await;
-        if let Ok(ownership) = result {
-            assert!(ownership.is_empty())
-        }
+        assert!(result.is_err());
     }
 }

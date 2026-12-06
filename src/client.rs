@@ -164,6 +164,23 @@ impl FmpClient {
         self.get_with_query(&self.build_url(path), &query).await
     }
 
+    /// GET `path` joined to the base URL, with `query` and then the API key.
+    pub(crate) async fn get_keyed<T, Q>(&self, path: &str, query: &Q) -> Result<T>
+    where
+        T: serde::de::DeserializeOwned,
+        Q: serde::Serialize,
+    {
+        let response = self
+            .inner
+            .http_client
+            .get(self.build_url(path))
+            .query(query)
+            .query(&[("apikey", self.api_key())])
+            .send()
+            .await?;
+        self.handle_response(response).await
+    }
+
     /// Handle the HTTP response
     async fn handle_response<T>(&self, response: Response) -> Result<T>
     where

@@ -342,150 +342,158 @@ impl Economics {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
+
+    fn indicator() -> Value {
+        json!([{"date": "2024-01-02", "value": 1.5}])
+    }
+
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_treasury_rates() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_treasury_rates(None, None).await;
-        assert!(result.is_ok());
-        let rates = result.unwrap();
-        assert!(!rates.is_empty());
-        assert!(rates[0].year_10.is_some());
+        let body = json!([{"date": "2024-01-02", "year10": 4.0}]);
+        let server = serve("/treasury", &[], 200, body).await;
+        let got = client(&server)
+            .economics()
+            .get_treasury_rates(None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].year_10, Some(4.0));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_gdp() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_gdp().await;
-        assert!(result.is_ok());
-        let gdp = result.unwrap();
-        assert!(!gdp.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_real_gdp() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_real_gdp().await;
-        assert!(result.is_ok());
-        let real_gdp = result.unwrap();
-        assert!(!real_gdp.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_gdp_per_capita() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_gdp_per_capita().await;
-        assert!(result.is_ok());
-        let gdp_pc = result.unwrap();
-        assert!(!gdp_pc.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_cpi() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_cpi().await;
-        assert!(result.is_ok());
-        let cpi = result.unwrap();
-        assert!(!cpi.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_inflation_rate() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_inflation_rate().await;
-        assert!(result.is_ok());
-        let inflation = result.unwrap();
-        assert!(!inflation.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_unemployment_rate() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_unemployment_rate().await;
-        assert!(result.is_ok());
-        let unemployment = result.unwrap();
-        assert!(!unemployment.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_federal_funds_rate() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_federal_funds_rate().await;
-        assert!(result.is_ok());
-        let fed_rate = result.unwrap();
-        assert!(!fed_rate.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_market_risk_premium() {
-        let client = FmpClient::new().unwrap();
-        let result = client.economics().get_market_risk_premium().await;
-        assert!(result.is_ok());
-        let premiums = result.unwrap();
-        assert!(!premiums.is_empty());
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_treasury_rates_with_dates() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/treasury",
+            &[("from", "2024-01-01"), ("to", "2024-12-31")],
+            200,
+            json!([]),
+        )
+        .await;
+        let got = client(&server)
             .economics()
             .get_treasury_rates(Some("2024-01-01"), Some("2024-12-31"))
-            .await;
-        assert!(result.is_ok());
+            .await
+            .unwrap();
+        assert!(got.is_empty());
     }
 
-    // Error handling tests
+    #[tokio::test]
+    async fn test_get_gdp() {
+        let server = serve("/economic", &[], 200, indicator()).await;
+        let got = client(&server).economics().get_gdp().await.unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_real_gdp() {
+        let server = serve("/economic_indicator/GDP", &[], 200, indicator()).await;
+        let got = client(&server).economics().get_real_gdp().await.unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_gdp_per_capita() {
+        let server = serve("/economic_indicator/GDP_PER_CAPITA", &[], 200, indicator()).await;
+        let got = client(&server)
+            .economics()
+            .get_gdp_per_capita()
+            .await
+            .unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_cpi() {
+        let server = serve("/economic_indicator/CPI", &[], 200, indicator()).await;
+        let got = client(&server).economics().get_cpi().await.unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_inflation_rate() {
+        let server = serve("/economic_indicator/INFLATION", &[], 200, indicator()).await;
+        let got = client(&server)
+            .economics()
+            .get_inflation_rate()
+            .await
+            .unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_unemployment_rate() {
+        let server = serve("/economic_indicator/UNEMPLOYMENT", &[], 200, indicator()).await;
+        let got = client(&server)
+            .economics()
+            .get_unemployment_rate()
+            .await
+            .unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_federal_funds_rate() {
+        let server = serve(
+            "/economic_indicator/FEDERAL_FUNDS_RATE",
+            &[],
+            200,
+            indicator(),
+        )
+        .await;
+        let got = client(&server)
+            .economics()
+            .get_federal_funds_rate()
+            .await
+            .unwrap();
+        assert_eq!(got[0].value, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_market_risk_premium() {
+        let body = json!([{"country": "Chile", "totalEquityRiskPremium": 5.5}]);
+        let server = serve("/market_risk_premium", &[], 200, body).await;
+        let got = client(&server)
+            .economics()
+            .get_market_risk_premium()
+            .await
+            .unwrap();
+        assert_eq!(got[0].total_equity_risk_premium, Some(5.5));
+    }
+
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.economics().get_gdp().await;
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/economic", &[], 401, body).await;
+        let result = client(&server).economics().get_gdp().await;
         assert!(result.is_err());
-    }
-
-    // Additional edge case tests
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_treasury_rates_invalid_dates() {
-        let client = FmpClient::new().unwrap();
-        // Test with invalid date format
-        let result = client
-            .economics()
-            .get_treasury_rates(Some("invalid-date"), Some("2024-12-31"))
-            .await;
-        // Should handle invalid dates gracefully
-        if result.is_ok() {}
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_treasury_rates_future_dates() {
-        let client = FmpClient::new().unwrap();
-        // Test with future dates
-        let result = client
-            .economics()
-            .get_treasury_rates(Some("2030-01-01"), Some("2030-12-31"))
-            .await;
-        assert!(result.is_ok());
-        let rates = result.unwrap();
-        // Future dates should return empty or current data
-        assert!(rates.is_empty() || !rates.is_empty());
     }
 }

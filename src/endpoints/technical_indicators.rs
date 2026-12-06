@@ -653,463 +653,325 @@ impl TechnicalIndicators {
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    // Golden path tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_sma() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_sma("AAPL", 20, None, None)
-            .await;
-        assert!(result.is_ok());
-        let sma_data = result.unwrap();
-        assert!(!sma_data.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_ema() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_ema("AAPL", 12, None, None)
-            .await;
-        assert!(result.is_ok());
-        let ema_data = result.unwrap();
-        assert!(!ema_data.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_rsi() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_rsi("AAPL", 14, None, None)
-            .await;
-        assert!(result.is_ok());
-        let rsi_data = result.unwrap();
-        assert!(!rsi_data.is_empty());
-        // RSI should be between 0 and 100
-        for point in rsi_data.iter().take(5) {
-            if let Some(rsi) = point.rsi {
-                assert!((0.0..=100.0).contains(&rsi));
-            }
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
         }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
+    async fn test_get_sma() {
+        let server = serve(
+            "/technical_indicator/daily/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "sma": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_sma("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].sma, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_ema() {
+        let server = serve(
+            "/technical_indicator/ema/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "ema": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_ema("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].ema, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_wma() {
+        let server = serve(
+            "/technical_indicator/wma/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "wma": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_wma("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].wma, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_dema() {
+        let server = serve(
+            "/technical_indicator/dema/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "dema": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_dema("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].dema, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_tema() {
+        let server = serve(
+            "/technical_indicator/tema/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "tema": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_tema("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].tema, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_rsi() {
+        let server = serve(
+            "/technical_indicator/rsi/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "rsi": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_rsi("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].rsi, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_adx() {
+        let server = serve(
+            "/technical_indicator/adx/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "adx": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_adx("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].adx, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_williams_r() {
+        let server = serve(
+            "/technical_indicator/williams/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "williamsR": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_williams_r("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].williams_r, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_cci() {
+        let server = serve(
+            "/technical_indicator/cci/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "cci": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_cci("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].cci, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_atr() {
+        let server = serve(
+            "/technical_indicator/atr/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "atr": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_atr("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].atr, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_aroon() {
+        let server = serve(
+            "/technical_indicator/aroon/AAPL",
+            &[("period", "10")],
+            200,
+            json!([{"date": "2024-01-02", "aroonUp": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_aroon("AAPL", 10, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].aroon_up, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_with_date_range() {
+        let server = serve(
+            "/technical_indicator/daily/AAPL",
+            &[
+                ("period", "10"),
+                ("from", "2024-01-01"),
+                ("to", "2024-12-31"),
+            ],
+            200,
+            json!([{"date": "2024-01-02", "sma": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_sma("AAPL", 10, Some("2024-01-01"), Some("2024-12-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].sma, Some(1.5));
+    }
+
+    #[tokio::test]
+    async fn test_get_standardized() {
+        let server = serve(
+            "/technical_indicator/standardized/AAPL",
+            &[("from", "2024-01-01"), ("to", "2024-12-31")],
+            200,
+            json!([{"date": "2024-01-02", "close": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
+            .technical_indicators()
+            .get_standardized("AAPL", Some("2024-01-01"), Some("2024-12-31"))
+            .await
+            .unwrap();
+        assert_eq!(got[0].close, Some(1.5));
+    }
+
+    #[tokio::test]
     async fn test_get_macd() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/technical_indicator/macd/AAPL",
+            &[
+                ("fastPeriod", "12"),
+                ("slowPeriod", "26"),
+                ("signalPeriod", "9"),
+            ],
+            200,
+            json!([{"date": "2024-01-02", "macd": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
             .technical_indicators()
             .get_macd("AAPL", 12, 26, 9, None, None)
-            .await;
-        assert!(result.is_ok());
-        let macd_data = result.unwrap();
-        assert!(!macd_data.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(got[0].macd, Some(1.5));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_bollinger_bands() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_bollinger_bands("AAPL", 20, 2.0, None, None)
-            .await;
-        assert!(result.is_ok());
-        let bb_data = result.unwrap();
-        assert!(!bb_data.is_empty());
-        // Upper band should be >= lower band
-        for point in bb_data.iter().take(5) {
-            if let (Some(upper), Some(lower)) = (point.upper_band, point.lower_band) {
-                assert!(upper >= lower);
-            }
-        }
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_various_periods() {
-        let client = FmpClient::new().unwrap();
-        // Test different common periods
-        for period in &[10, 20, 50, 200] {
-            let result = client
-                .technical_indicators()
-                .get_sma("AAPL", *period, None, None)
-                .await;
-            assert!(result.is_ok());
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_with_date_range() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_rsi("AAPL", 14, Some("2024-01-01"), Some("2024-01-31"))
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_multiple_indicators() {
-        let client = FmpClient::new().unwrap();
-        // Test multiple indicators for same symbol
-        let sma_result = client
-            .technical_indicators()
-            .get_sma("MSFT", 20, None, None)
-            .await;
-        let ema_result = client
-            .technical_indicators()
-            .get_ema("MSFT", 20, None, None)
-            .await;
-        let rsi_result = client
-            .technical_indicators()
-            .get_rsi("MSFT", 14, None, None)
-            .await;
-
-        assert!(sma_result.is_ok());
-        assert!(ema_result.is_ok());
-        assert!(rsi_result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_stochastic_oscillator() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/technical_indicator/stoch/AAPL",
+            &[("kPeriod", "14"), ("dPeriod", "3")],
+            200,
+            json!([{"date": "2024-01-02", "slowK": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
             .technical_indicators()
             .get_stochastic("AAPL", 14, 3, None, None)
-            .await;
-        assert!(result.is_ok());
-        let stoch_data = result.unwrap();
-        assert!(!stoch_data.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(got[0].slow_k, Some(1.5));
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_atr() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+    async fn test_get_bollinger_bands() {
+        let server = serve(
+            "/technical_indicator/bb/AAPL",
+            &[("period", "20"), ("stdDev", "2.5")],
+            200,
+            json!([{"date": "2024-01-02", "upperBand": 1.5}]),
+        )
+        .await;
+        let got = client(&server)
             .technical_indicators()
-            .get_atr("AAPL", 14, None, None)
-            .await;
-        assert!(result.is_ok());
-        let atr_data = result.unwrap();
-        assert!(!atr_data.is_empty());
-        // ATR should be positive
-        for point in atr_data.iter().take(5) {
-            if let Some(atr) = point.atr {
-                assert!(atr >= 0.0);
-            }
-        }
+            .get_bollinger_bands("AAPL", 20, 2.5, None, None)
+            .await
+            .unwrap();
+        assert_eq!(got[0].upper_band, Some(1.5));
     }
 
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/technical_indicator/daily/AAPL", &[], 401, body).await;
+        let result = client(&server)
             .technical_indicators()
-            .get_sma("AAPL", 20, None, None)
+            .get_sma("AAPL", 10, None, None)
             .await;
         assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_invalid_symbol() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_rsi("INVALIDSTOCK123", 14, None, None)
-            .await;
-        // Should return empty or error
-        if let Ok(data) = result {
-            assert!(data.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_extreme_periods() {
-        let client = FmpClient::new().unwrap();
-        // Test with very small period (should work)
-        let result = client
-            .technical_indicators()
-            .get_sma("AAPL", 1, None, None)
-            .await;
-        assert!(result.is_ok());
-
-        // Test with very large period (might return less data)
-        let result = client
-            .technical_indicators()
-            .get_sma("AAPL", 500, None, None)
-            .await;
-        assert!(result.is_ok());
-    }
-
-    // Missing endpoint tests - adding comprehensive coverage for all indicators
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_wma() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_wma("AAPL", 20, None, None)
-            .await;
-        assert!(result.is_ok());
-        let wma_data = result.unwrap();
-        assert!(!wma_data.is_empty());
-        // WMA should have valid values
-        for point in wma_data.iter().take(5) {
-            if let Some(wma) = point.wma {
-                assert!(wma > 0.0); // Stock prices should be positive
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_dema() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_dema("AAPL", 20, None, None)
-            .await;
-        assert!(result.is_ok());
-        let dema_data = result.unwrap();
-        assert!(!dema_data.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_tema() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_tema("AAPL", 20, None, None)
-            .await;
-        assert!(result.is_ok());
-        let tema_data = result.unwrap();
-        assert!(!tema_data.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_adx() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_adx("AAPL", 14, None, None)
-            .await;
-        assert!(result.is_ok());
-        let adx_data = result.unwrap();
-        assert!(!adx_data.is_empty());
-        // ADX should be between 0 and 100
-        for point in adx_data.iter().take(5) {
-            if let Some(adx) = point.adx {
-                assert!((0.0..=100.0).contains(&adx));
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_standardized() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_standardized("AAPL", None, None)
-            .await;
-        assert!(result.is_ok());
-        let std_data = result.unwrap();
-        assert!(!std_data.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_williams_r() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_williams_r("AAPL", 14, None, None)
-            .await;
-        assert!(result.is_ok());
-        let wr_data = result.unwrap();
-        assert!(!wr_data.is_empty());
-        // Williams %R should be between -100 and 0
-        for point in wr_data.iter().take(5) {
-            if let Some(wr) = point.williams_r {
-                assert!((-100.0..=0.0).contains(&wr));
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_cci() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_cci("AAPL", 20, None, None)
-            .await;
-        assert!(result.is_ok());
-        let cci_data = result.unwrap();
-        assert!(!cci_data.is_empty());
-        // CCI can range widely but should be reasonable values
-        for point in cci_data.iter().take(5) {
-            if let Some(cci) = point.cci {
-                assert!(cci > -1000.0 && cci < 1000.0); // Reasonable bounds
-            }
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_aroon() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .technical_indicators()
-            .get_aroon("AAPL", 14, None, None)
-            .await;
-        assert!(result.is_ok());
-        let aroon_data = result.unwrap();
-        assert!(!aroon_data.is_empty());
-        // Aroon indicators should be between 0 and 100
-        for point in aroon_data.iter().take(5) {
-            if let Some(aroon_up) = point.aroon_up {
-                assert!((0.0..=100.0).contains(&aroon_up));
-            }
-            if let Some(aroon_down) = point.aroon_down {
-                assert!((0.0..=100.0).contains(&aroon_down));
-            }
-        }
-    }
-
-    // Comprehensive edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_indicator_parameter_validation() {
-        let client = FmpClient::new().unwrap();
-
-        // Test MACD with different parameter combinations
-        let result = client
-            .technical_indicators()
-            .get_macd("AAPL", 5, 10, 3, None, None) // Fast < Slow
-            .await;
-        assert!(result.is_ok());
-
-        // Test Bollinger Bands with different standard deviations
-        let result = client
-            .technical_indicators()
-            .get_bollinger_bands("AAPL", 20, 1.0, None, None)
-            .await;
-        assert!(result.is_ok());
-
-        let result = client
-            .technical_indicators()
-            .get_bollinger_bands("AAPL", 20, 3.0, None, None)
-            .await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_indicators_with_date_ranges() {
-        let client = FmpClient::new().unwrap();
-
-        // Test various indicators with specific date ranges
-        let start_date = "2024-01-01";
-        let end_date = "2024-02-01";
-
-        // Test SMA with date range
-        let sma_result = client
-            .technical_indicators()
-            .get_sma("AAPL", 20, Some(start_date), Some(end_date))
-            .await;
-        assert!(sma_result.is_ok());
-
-        // Test EMA with date range
-        let ema_result = client
-            .technical_indicators()
-            .get_ema("AAPL", 12, Some(start_date), Some(end_date))
-            .await;
-        assert!(ema_result.is_ok());
-
-        // Test RSI with date range
-        let rsi_result = client
-            .technical_indicators()
-            .get_rsi("AAPL", 14, Some(start_date), Some(end_date))
-            .await;
-        assert!(rsi_result.is_ok());
-
-        // Test ATR with date range
-        let atr_result = client
-            .technical_indicators()
-            .get_atr("AAPL", 14, Some(start_date), Some(end_date))
-            .await;
-        assert!(atr_result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_invalid_date_ranges() {
-        let client = FmpClient::new().unwrap();
-
-        // Test invalid date format
-        let result = client
-            .technical_indicators()
-            .get_sma("AAPL", 20, Some("invalid-date"), Some("2024-01-31"))
-            .await;
-        // Should handle gracefully
-        let _ = result;
-
-        // Test end date before start date
-        let result = client
-            .technical_indicators()
-            .get_sma("AAPL", 20, Some("2024-01-31"), Some("2024-01-01"))
-            .await;
-        if let Ok(data) = result {
-            assert!(data.is_empty())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_stochastic_parameter_validation() {
-        let client = FmpClient::new().unwrap();
-
-        // Test different k and d periods
-        let result = client
-            .technical_indicators()
-            .get_stochastic("AAPL", 5, 3, None, None)
-            .await;
-        assert!(result.is_ok());
-
-        let stoch_data = result.unwrap();
-        if !stoch_data.is_empty() {
-            // Stochastic values should be between 0 and 100
-            for point in stoch_data.iter().take(5) {
-                if let Some(k) = point.slow_k {
-                    assert!((0.0..=100.0).contains(&k));
-                }
-                if let Some(d) = point.slow_d {
-                    assert!((0.0..=100.0).contains(&d));
-                }
-            }
-        }
     }
 }

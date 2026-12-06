@@ -87,9 +87,7 @@ impl StockDirectory {
         &self,
         criteria: &ScreenerCriteria,
     ) -> Result<Vec<StockScreenerResult>> {
-        self.client
-            .get_with_query("v3/stock-screener", criteria)
-            .await
+        self.client.get_keyed("stock-screener", criteria).await
     }
 
     /// Get list of all available traded symbols
@@ -109,9 +107,7 @@ impl StockDirectory {
     /// # }
     /// ```
     pub async fn get_tradable_symbols(&self) -> Result<Vec<TradableSymbol>> {
-        self.client
-            .get_with_query("v3/available-traded/list", &())
-            .await
+        self.client.get_keyed("available-traded/list", &()).await
     }
 
     /// Get symbols by exchange
@@ -132,7 +128,7 @@ impl StockDirectory {
     /// ```
     pub async fn get_symbols_by_exchange(&self, exchange: &str) -> Result<Vec<TradableSymbol>> {
         self.client
-            .get_with_query(&format!("v3/symbol/{}", exchange), &())
+            .get_keyed(&format!("symbol/{}", exchange), &())
             .await
     }
 
@@ -153,7 +149,7 @@ impl StockDirectory {
     /// # }
     /// ```
     pub async fn get_etf_list(&self) -> Result<Vec<TradableSymbol>> {
-        self.client.get_with_query("v3/etf/list", &()).await
+        self.client.get_keyed("etf/list", &()).await
     }
 
     /// Check if symbol is available/valid
@@ -176,14 +172,43 @@ impl StockDirectory {
     /// ```
     pub async fn is_symbol_available(&self, symbol: &str) -> Result<Vec<TradableSymbol>> {
         self.client
-            .get_with_query(&format!("v3/symbol/available-{}", symbol), &())
+            .get_keyed(&format!("symbol/available-{}", symbol), &())
             .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    //! Every body here is SYNTHETIC (built from the model fields, not recorded):
+    //! these tests check request paths, parameters and decoding, not FMP's real shapes.
     use super::*;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Serve `body` once at `route`, requiring `params` and the API key.
+    async fn serve(route: &str, params: &[(&str, &str)], status: u16, body: Value) -> MockServer {
+        let server = MockServer::start().await;
+        let mut mock = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("apikey", "test_key"));
+        for (name, value) in params {
+            mock = mock.and(query_param(*name, *value));
+        }
+        mock.respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn client(server: &MockServer) -> FmpClient {
+        FmpClient::builder()
+            .api_key("test_key")
+            .base_url(server.uri())
+            .build()
+            .unwrap()
+    }
 
     #[test]
     fn test_new() {
@@ -212,130 +237,102 @@ mod tests {
         assert_eq!(criteria.is_actively_trading, Some(true));
     }
 
-    // Golden path tests
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_screen_stocks() {
-        let client = FmpClient::new().unwrap();
-        let criteria = ScreenerCriteria {
-            market_cap_more_than: Some(10_000_000_000),
-            is_etf: Some(false),
-            limit: Some(10),
-            ..Default::default()
-        };
-
-        let result = client.stock_directory().screen_stocks(&criteria).await;
-        assert!(result.is_ok());
-        let stocks = result.unwrap();
-        assert!(!stocks.is_empty());
-        assert!(stocks.len() <= 10);
+        let server = serve(
+            "/stock-screener",
+            &[
+                ("marketCapMoreThan", "10"),
+                ("isEtf", "false"),
+                ("limit", "5"),
+            ],
+            200,
+            json!([{"symbol": "AAPL", "companyName": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
+            .stock_directory()
+            .screen_stocks(&ScreenerCriteria {
+                market_cap_more_than: Some(10),
+                is_etf: Some(false),
+                limit: Some(5),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(got[0].company_name, "Apple Inc.");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_tradable_symbols() {
-        let client = FmpClient::new().unwrap();
-        let result = client.stock_directory().get_tradable_symbols().await;
-        assert!(result.is_ok());
-        let symbols = result.unwrap();
-        assert!(!symbols.is_empty());
+        let server = serve(
+            "/available-traded/list",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
+            .stock_directory()
+            .get_tradable_symbols()
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_symbols_by_exchange() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/symbol/NASDAQ",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
             .stock_directory()
             .get_symbols_by_exchange("NASDAQ")
-            .await;
-        assert!(result.is_ok());
-        let symbols = result.unwrap();
-        assert!(!symbols.is_empty());
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_get_etf_list() {
-        let client = FmpClient::new().unwrap();
-        let result = client.stock_directory().get_etf_list().await;
-        assert!(result.is_ok());
-        let etfs = result.unwrap();
-        assert!(!etfs.is_empty());
+        let server = serve("/etf/list", &[], 200, json!([])).await;
+        let got = client(&server)
+            .stock_directory()
+            .get_etf_list()
+            .await
+            .unwrap();
+        assert!(got.is_empty());
     }
 
     #[tokio::test]
-    #[ignore = "requires FMP API key"]
     async fn test_is_symbol_available() {
-        let client = FmpClient::new().unwrap();
-        let result = client.stock_directory().is_symbol_available("AAPL").await;
-        assert!(result.is_ok());
-        let symbols = result.unwrap();
-        assert!(!symbols.is_empty());
-        assert_eq!(symbols[0].symbol, "AAPL");
-    }
-
-    // Edge case tests
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_screen_stocks_empty_criteria() {
-        let client = FmpClient::new().unwrap();
-        let criteria = ScreenerCriteria::default();
-        let result = client.stock_directory().screen_stocks(&criteria).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_screen_stocks_restrictive_criteria() {
-        let client = FmpClient::new().unwrap();
-        let criteria = ScreenerCriteria {
-            market_cap_more_than: Some(1_000_000_000_000), // $1T+
-            price_more_than: Some(500.0),
-            limit: Some(5),
-            ..Default::default()
-        };
-
-        let result = client.stock_directory().screen_stocks(&criteria).await;
-        assert!(result.is_ok());
-        // May return empty if criteria is too restrictive
-    }
-
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_is_symbol_available_invalid() {
-        let client = FmpClient::new().unwrap();
-        let result = client
+        let server = serve(
+            "/symbol/available-AAPL",
+            &[],
+            200,
+            json!([{"symbol": "AAPL", "name": "Apple Inc."}]),
+        )
+        .await;
+        let got = client(&server)
             .stock_directory()
-            .is_symbol_available("INVALID_XYZ123")
-            .await;
-        if let Ok(symbols) = result {
-            assert!(symbols.is_empty());
-        }
+            .is_symbol_available("AAPL")
+            .await
+            .unwrap();
+        assert_eq!(got[0].symbol, "AAPL");
     }
 
-    #[tokio::test]
-    #[ignore = "requires FMP API key"]
-    async fn test_get_symbols_by_exchange_invalid() {
-        let client = FmpClient::new().unwrap();
-        let result = client
-            .stock_directory()
-            .get_symbols_by_exchange("INVALID_EXCHANGE")
-            .await;
-        // Should either error or return empty list
-        if let Ok(symbols) = result {
-            assert!(symbols.is_empty());
-        }
-    }
-
-    // Error handling tests
     #[tokio::test]
     async fn test_invalid_api_key() {
-        let client = FmpClient::builder()
-            .api_key("invalid_key_12345")
-            .build()
-            .unwrap();
-        let result = client.stock_directory().get_tradable_symbols().await;
+        let body = json!({"Error Message": "Invalid API KEY."});
+        let server = serve("/available-traded/list", &[], 401, body).await;
+        let result = client(&server)
+            .stock_directory()
+            .get_tradable_symbols()
+            .await;
         assert!(result.is_err());
     }
 }

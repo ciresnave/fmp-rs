@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-06 (allocated by pm-assist; **Breaking**)
+
+### Fixed
+- 20 methods in `stock_directory()` (5), `analyst()` (5), `news()` (7) and `charts()` (`get_historical_dividends`, `get_stock_splits`, `get_survivor_bias_free_eod`) passed a relative URL to the HTTP client, so every call failed with "builder error" and sent no API key. The path is now joined to the base URL (without the `v3/`/`v4/` prefix) and the key attached; symbol, date and ticker values that were spliced into the query string are now encoded parameters. NOT verified live: whether `/stable` serves these paths is unknown.
+- `company_info().get_outlook` sent `symbol` twice, once spliced unencoded into the URL; it is now one encoded parameter.
+
+### Tests
+- `stock_directory.rs`, `corporate_actions.rs`, `analyst.rs`, `market_performance.rs`, `esg.rs`: live-key `#[ignore]` tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies).
+- `economics.rs`, `company_info.rs`, `congress.rs`, `news.rs`, `charts.rs`, `sec_filings.rs`, `technical_indicators.rs`, `bulk.rs`, `financials.rs`: live-key and network-calling tests replaced by wiremock tests (0 recorded, all SYNTHETIC bodies). They pin the current paths, including the `/v4/` ones in `congress` that are unverified on `/stable`.
+- No `#[ignore]` tests remain. The six live-key tests and the empty `test_quote_with_mock` in `src/tests/mod.rs` are deleted; nothing now checks real FMP responses.
+
 ## [0.5.0] - 2026-12-05 (allocated by pm-assist; **Breaking**)
 
 ### Fixed
