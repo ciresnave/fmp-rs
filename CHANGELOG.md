@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.4] - 2026-12-25 (allocated by pm-assist; dependency updates, not breaking)
 
 - Dependencies: Cargo.lock refreshed to the latest crates.io releases (jiff 1.1.1, rand 0.10.5, redactant 0.1.25, serde 1.0.230, thiserror 2.0.24, tokio 1.55.0, tracing 0.1.45, tracing-subscriber 0.3.24, plus transitive updates). No manifest or API change; the version is allocated at gate time.
 
